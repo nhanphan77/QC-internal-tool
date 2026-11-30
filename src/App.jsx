@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import './App.css';
 
 const GOOGLE_CLIENT_ID = "149310433677-4qv9hp52p00s4csq1eb1trj23nsiu945.apps.googleusercontent.com";
@@ -28,7 +28,96 @@ const extractDomain = (url) => {
     }
 };
 
-const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeholder, isError }, ref) => {
+const tokenizeText = (str) => {
+    return (str || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+};
+
+const isChangelogTab = (tabName) => {
+    return (tabName || '').toLowerCase().replace(/\s+/g, '').includes('changelog');
+};
+
+const findBestFileMatch = (tcName, files) => {
+    if (!tcName || !files || files.length === 0) return '';
+    const tcLower = tcName.toLowerCase();
+    const tcTokens = tokenizeText(tcName);
+    let bestFileId = '';
+    let bestScore = 0;
+
+    files.forEach(file => {
+        const fileLower = file.name.toLowerCase();
+        const fileTokens = tokenizeText(file.name);
+        let score = 0;
+
+        if (tcLower.includes(fileLower) || fileLower.includes(tcLower)) {
+            score += 10;
+        }
+        fileTokens.forEach(ft => {
+            if (tcTokens.includes(ft)) score += 3;
+            else if (tcLower.includes(ft) && ft.length >= 2) score += 1;
+        });
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestFileId = file.id;
+        }
+    });
+
+    return bestFileId;
+};
+
+const findBestTabMatch = (tcName, tabs) => {
+    if (!tabs || tabs.length === 0) return '';
+    const nonChangelogTabs = tabs.filter(t => !isChangelogTab(t));
+    if (nonChangelogTabs.length === 0) return tabs[0];
+
+    const tcLower = tcName.toLowerCase();
+    const tcTokens = tokenizeText(tcName);
+    let bestTab = '';
+    let bestScore = 0;
+
+    for (let i = 0; i < nonChangelogTabs.length; i++) {
+        const tab = nonChangelogTabs[i];
+        const tabTokens = tokenizeText(tab);
+        let score = 0;
+
+        tabTokens.forEach(tt => {
+            if (tcTokens.includes(tt)) score += 3;
+            else if (tcLower.includes(tt) && tt.length >= 2) score += 1;
+        });
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestTab = tab;
+        }
+    }
+
+    if (bestTab) return bestTab;
+    if (tabs.length >= 2 && !isChangelogTab(tabs[1])) return tabs[1];
+    return nonChangelogTabs[1] || nonChangelogTabs[0];
+};
+
+const getSavedTcMappings = () => {
+    try {
+        return JSON.parse(localStorage.getItem('tc_mapping_cache')) || {};
+    } catch {
+        return {};
+    }
+};
+
+const saveTcMappingToCache = (projectKey, tcName, fileId, tabName) => {
+    if (!projectKey || !tcName) return;
+    const cache = getSavedTcMappings();
+    const key = `${projectKey.trim().toUpperCase()}___${tcName.trim().toLowerCase()}`;
+    cache[key] = { fileId: fileId || '', tabName: tabName || '' };
+    localStorage.setItem('tc_mapping_cache', JSON.stringify(cache));
+};
+
+const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeholder, isError, isMulti = false, allowCustom = false }, ref) => {
     const [isOpen, setIsOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const wrapperRef = useRef(null);
@@ -43,53 +132,220 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const filteredOptions = options.filter(opt => 
+    const filteredOptions = options.filter(opt =>
         (opt.label || opt).toString().toLowerCase().includes(searchTerm.toLowerCase())
     );
 
-    const displayValue = options.find(opt => (opt.value !== undefined ? opt.value : opt) === value);
-    const displayLabel = displayValue ? (displayValue.label || displayValue) : value;
+    const selectedItems = isMulti && Array.isArray(value)
+        ? value.map(v => {
+            const opt = options.find(o => (o.value !== undefined ? o.value : o) === v);
+            return { value: v, label: opt ? (opt.label || opt) : v };
+        })
+        : [];
+
+    let displayLabel = placeholder;
+    if (isMulti) {
+        if (selectedItems.length > 0) {
+            displayLabel = selectedItems.map(item => item.label).join(', ');
+        }
+    } else {
+        const displayValue = options.find(opt => String(opt.value !== undefined ? opt.value : opt) === String(value));
+        if (displayValue) displayLabel = (displayValue.label || displayValue);
+        else if (value !== '' && value !== null && value !== undefined) displayLabel = String(value);
+    }
+
+    const handleSelect = (val) => {
+        if (isMulti) {
+            const newValue = Array.isArray(value) ? [...value] : [];
+            if (newValue.includes(val)) {
+                onChange(newValue.filter(v => v !== val));
+            } else {
+                onChange([...newValue, val]);
+            }
+        } else {
+            onChange(val);
+            setIsOpen(false);
+        }
+    };
+
+    const trimmedSearch = searchTerm.trim();
+    const exactMatchExists = options.some(opt => {
+        const val = opt.value !== undefined ? opt.value : opt;
+        return String(val).toLowerCase() === trimmedSearch.toLowerCase();
+    });
+
+    const hasValue = isMulti ? selectedItems.length > 0 : (value !== '' && value !== null && value !== undefined);
 
     return (
         <div ref={wrapperRef} className="relative w-full">
-            <div 
+            <div
                 ref={ref}
                 tabIndex={0}
-                className={`h-10 px-3.5 bg-white border rounded-xl text-xs font-semibold text-slate-900 flex items-center justify-between cursor-pointer transition-all ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none'}`}
+                className={`min-h-[38px] px-3 py-2 bg-white border rounded-xl text-xs font-medium flex items-center justify-between cursor-pointer transition-all ${hasValue ? 'text-slate-900 font-semibold' : 'text-slate-400'} ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none'}`}
                 onClick={() => { setIsOpen(!isOpen); setSearchTerm(''); }}
             >
-                <span className="truncate">{displayLabel || placeholder}</span>
-                <span className="text-slate-400 ml-2 text-[10px]">▼</span>
+                <span className="truncate">{displayLabel}</span>
+                <span className="text-slate-400 ml-2 text-[10px] shrink-0">▼</span>
             </div>
             {isOpen && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 flex flex-col overflow-hidden">
+                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 flex flex-col overflow-hidden">
                     <div className="p-2 border-b border-slate-100 bg-slate-50">
-                        <input 
-                            type="text" 
-                            className="w-full p-2 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-indigo-500" 
-                            placeholder="Search..." 
+                        <input
+                            type="text"
+                            className="w-full p-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
+                            placeholder={allowCustom ? "Search or type custom value..." : "Search..."}
                             value={searchTerm}
                             onChange={e => setSearchTerm(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter' && allowCustom && !isMulti && trimmedSearch) {
+                                    e.preventDefault();
+                                    handleSelect(trimmedSearch);
+                                }
+                            }}
                             autoFocus
                         />
                     </div>
+                    {isMulti && selectedItems.length > 0 && (
+                        <div className="p-2 border-b border-slate-200 bg-indigo-50/40 flex flex-col gap-1.5 max-h-28 overflow-y-auto shrink-0">
+                            <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-indigo-700 uppercase">
+                                    Selected ({selectedItems.length})
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onChange([]);
+                                    }}
+                                    className="text-[10px] font-bold text-rose-500 hover:text-rose-700 hover:underline"
+                                >
+                                    Clear all
+                                </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                                {selectedItems.map(item => (
+                                    <span
+                                        key={item.value}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleSelect(item.value);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-indigo-200 text-indigo-700 rounded-md text-[11px] font-semibold cursor-pointer hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 transition-colors max-w-full"
+                                        title={`Click to remove: ${item.label}`}
+                                    >
+                                        <span className="truncate">{item.label}</span>
+                                        <span className="text-[10px] shrink-0">✕</span>
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     <div className="overflow-y-auto py-1">
+                        {allowCustom && !isMulti && trimmedSearch && !exactMatchExists && (
+                            <div
+                                className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/50 hover:bg-indigo-100 cursor-pointer transition-colors border-b border-slate-100 flex items-center gap-2"
+                                onClick={() => handleSelect(trimmedSearch)}
+                            >
+                                <span className="truncate">Use &quot;{trimmedSearch}&quot;</span>
+                            </div>
+                        )}
                         {filteredOptions.length > 0 ? filteredOptions.map((opt, i) => {
                             const val = opt.value !== undefined ? opt.value : opt;
                             const lbl = opt.label !== undefined ? opt.label : opt;
+                            const isSelected = isMulti ? (Array.isArray(value) && value.includes(val)) : (String(value) === String(val));
                             return (
-                                <div 
-                                    key={i} 
-                                    className="px-3 py-2.5 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0"
-                                    onClick={() => { onChange(val); setIsOpen(false); }}
+                                <div
+                                    key={i}
+                                    className={`px-3 py-2 text-xs font-medium hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0 flex items-center gap-2 ${isSelected ? 'bg-indigo-50/60 text-indigo-700 font-semibold' : 'text-slate-700'}`}
+                                    onClick={() => handleSelect(val)}
                                 >
-                                    {lbl}
+                                    {isMulti && (
+                                        <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                                    )}
+                                    <span className="truncate">{lbl}</span>
                                 </div>
                             );
                         }) : (
-                            <div className="px-3 py-3 text-xs text-slate-400 text-center font-medium">No results found</div>
+                            !(allowCustom && !isMulti && trimmedSearch) && (
+                                <div className="px-3 py-3 text-xs text-slate-400 text-center font-medium">No results found</div>
+                            )
                         )}
                     </div>
+                </div>
+            )}
+        </div>
+    );
+});
+
+const ComboboxInput = React.forwardRef(({ options, value, onChange, placeholder, isError }, ref) => {
+    const [isOpen, setIsOpen] = useState(false);
+    const wrapperRef = useRef(null);
+
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+                setIsOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    const filteredOptions = options.filter(opt =>
+        (opt.label || opt).toString().toLowerCase().includes(String(value || '').toLowerCase())
+    );
+
+    return (
+        <div ref={wrapperRef} className="relative w-full">
+            <div className="relative flex items-center">
+                <input
+                    ref={ref}
+                    type="text"
+                    value={value}
+                    onChange={e => {
+                        onChange(e.target.value);
+                        if (options.length > 0) setIsOpen(true);
+                    }}
+                    onFocus={() => {
+                        if (options.length > 0) setIsOpen(true);
+                    }}
+                    placeholder={placeholder}
+                    className={`w-full h-[38px] pl-3 ${options.length > 0 ? 'pr-8' : 'pr-3'} bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
+                />
+                {options.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => setIsOpen(!isOpen)}
+                        className="absolute right-2.5 text-slate-400 hover:text-slate-600 text-[10px] p-1"
+                        tabIndex={-1}
+                    >
+                        ▼
+                    </button>
+                )}
+            </div>
+            {isOpen && options.length > 0 && (
+                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-56 overflow-y-auto py-1">
+                    {filteredOptions.length > 0 ? filteredOptions.map((opt, i) => {
+                        const val = opt.value !== undefined ? opt.value : opt;
+                        const lbl = opt.label !== undefined ? opt.label : opt;
+                        const isSelected = String(value) === String(val);
+                        return (
+                            <div
+                                key={i}
+                                className={`px-3 py-2 text-xs font-medium hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0 truncate ${isSelected ? 'bg-indigo-50/60 text-indigo-700 font-semibold' : 'text-slate-700'}`}
+                                onClick={() => {
+                                    onChange(String(val));
+                                    setIsOpen(false);
+                                }}
+                            >
+                                {lbl}
+                            </div>
+                        );
+                    }) : (
+                        <div className="px-3 py-2.5 text-xs text-slate-400 text-center font-medium">
+                            Using custom Board ID: <strong className="text-slate-700">{value}</strong>
+                        </div>
+                    )}
                 </div>
             )}
         </div>
@@ -129,7 +385,7 @@ export default function App() {
     const [authTrigger, setAuthTrigger] = useState(0);
 
     const [sheetName, setSheetName] = useState('');
-    const [sheetTabName, setSheetTabName] = useState('');
+    const [sheetTabName, setSheetTabName] = useState([]);
     const [dateReport, setDateReport] = useState('');
     const [customReportName, setCustomReportName] = useState('');
     const [qcNames, setQcNames] = useState('');
@@ -160,18 +416,18 @@ export default function App() {
     const [checkedJiraUnverified, setCheckedJiraUnverified] = useState({});
     const [checkedJiraPending, setCheckedJiraPending] = useState({});
     
-    // Dynamic Issue Types
     const [jiraIssueTypesList, setJiraIssueTypesList] = useState([]);
     const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState({});
-    const [isIssueTypeAccordionOpen, setIsIssueTypeAccordionOpen] = useState(true);
+    const [isIssueTypeAccordionOpen, setIsIssueTypeAccordionOpen] = useState(false);
 
     const [jiraTagsList, setJiraTagsList] = useState([]);
     const [checkedJiraTagsMap, setCheckedJiraTagsMap] = useState({});
-    const [isTagAccordionOpen, setIsTagAccordionOpen] = useState(true);
+    const [isTagAccordionOpen, setIsTagAccordionOpen] = useState(false);
+    const [scannedJiraIssues, setScannedJiraIssues] = useState([]);
 
     const [jiraPrioritiesList, setJiraPrioritiesList] = useState([]);
     const [checkedPrioritiesMap, setCheckedPrioritiesMap] = useState({});
-    const [isPriorityAccordionOpen, setIsPriorityAccordionOpen] = useState(true);
+    const [isPriorityAccordionOpen, setIsPriorityAccordionOpen] = useState(false);
 
     const [jiraParents, setJiraParents] = useState([]);
     const [selectedParent, setSelectedParent] = useState('All');
@@ -179,15 +435,21 @@ export default function App() {
     const [selectedBoardId, setSelectedBoardId] = useState('');
 
     const [epicOptions, setEpicOptions] = useState([]);
-    const [selectedEpicKey, setSelectedEpicKey] = useState('');
+    const [selectedEpicKey, setSelectedEpicKey] = useState([]);
     const [epicTasksList, setEpicTasksList] = useState([]);
-    const [selectedTaskKey, setSelectedTaskKey] = useState('');
+    const [selectedTaskKey, setSelectedTaskKey] = useState([]);
     const [isLoadingEpics, setIsLoadingEpics] = useState(false);
     const [isLoadingTasks, setIsLoadingTasks] = useState(false);
 
+    const [inProgressTcs, setInProgressTcs] = useState([]);
+    const [driveFolderFiles, setDriveFolderFiles] = useState([]);
+    const [driveFileTabsMap, setDriveFileTabsMap] = useState({});
+    const [isLoadingTcsMapping, setIsLoadingTcsMapping] = useState(false);
+    const [isTcMappingAccordionOpen, setIsTcMappingAccordionOpen] = useState(false);
+
     const [outputReport, setOutputReport] = useState('');
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-    const [isAccordionOpen, setIsAccordionOpen] = useState(true);
+    const [isAccordionOpen, setIsAccordionOpen] = useState(false);
     const [toasts, setToasts] = useState([]);
 
     const [formErrors, setFormErrors] = useState([]);
@@ -238,6 +500,7 @@ export default function App() {
         setCheckedPrioritiesMap({});
         setJiraTagsList([]);
         setCheckedJiraTagsMap({});
+        setScannedJiraIssues([]);
         showToast("Disconnected Jira.", 'success');
     };
 
@@ -320,7 +583,6 @@ export default function App() {
             const next = { ...prev };
             formatted.forEach(t => {
                 if (next[t] === undefined) {
-                    // Default ticks common types
                     next[t] = ['Bug', 'Bug/Defect', 'Improvement', 'Question', 'Sub-task'].includes(t);
                 }
             });
@@ -406,11 +668,27 @@ export default function App() {
         });
     };
 
-    const syncSubTaskMetadata = async (taskKey) => {
-        if (!taskKey || !jiraCloudId) return;
+    const extractIssueMetadata = (items) => {
+        return items.map(iss => {
+            const status = cleanStatusName(iss.fields?.status?.name);
+            const issueType = iss.fields?.issuetype?.name ? iss.fields.issuetype.name.trim() : 'Unknown';
+            let priority = iss.fields?.priority?.name ? iss.fields.priority.name.trim() : 'Unknown';
+            priority = priority.charAt(0).toUpperCase() + priority.slice(1).toLowerCase();
+
+            const summary = iss.fields?.summary || '';
+            const match = summary.match(/\[([^\]]+)\]/);
+            const tag = match ? match[1].trim().toUpperCase() : 'OTHERS';
+
+            return { status, issueType, priority, tag };
+        });
+    };
+
+    const syncSubTaskMetadata = async (taskKeys) => {
+        if (!taskKeys || taskKeys.length === 0 || !jiraCloudId) return;
         try {
+            const keysJql = taskKeys.map(k => `"${k}"`).join(',');
             const payload = {
-                jql: `parent = "${taskKey}"`,
+                jql: `parent in (${keysJql})`,
                 maxResults: 150,
                 fields: ["status", "summary", "priority", "issuetype"]
             };
@@ -423,6 +701,8 @@ export default function App() {
             if (res.ok) {
                 const data = await res.json();
                 const items = data.issues || data.values || [];
+                const metaList = extractIssueMetadata(items);
+                setScannedJiraIssues(metaList);
                 
                 const foundStatuses = items.map(iss => iss.fields?.status?.name).filter(Boolean);
                 if (foundStatuses.length > 0) {
@@ -442,17 +722,7 @@ export default function App() {
                     registerIssueTypes(Array.from(foundTypes));
                 }
 
-                const foundTags = new Set();
-                items.forEach(iss => {
-                    const summary = iss.fields?.summary || '';
-                    const match = summary.match(/\[([^\]]+)\]/);
-                    if (match) {
-                        foundTags.add(match[1].trim().toUpperCase());
-                    } else {
-                        foundTags.add('OTHERS');
-                    }
-                });
-
+                const foundTags = new Set(metaList.map(m => m.tag));
                 if (foundTags.size > 0) {
                     registerTags(Array.from(foundTags));
                 }
@@ -488,16 +758,17 @@ export default function App() {
         }
     };
 
-    const handleEpicSelect = async (epicKey) => {
-        setSelectedEpicKey(epicKey);
-        setSelectedTaskKey('');
+    const handleEpicSelect = async (epicKeys) => {
+        setSelectedEpicKey(epicKeys);
+        setSelectedTaskKey([]);
         setEpicTasksList([]);
-        if (!epicKey || !jiraCloudId) return;
+        if (!epicKeys || epicKeys.length === 0 || !jiraCloudId) return;
 
         setIsLoadingTasks(true);
         showToast("Fetching Tasks for Epic...", 'loading');
         try {
-            const jql = `(parent = "${epicKey}" OR "Epic Link" = "${epicKey}") AND issuetype in (Task, Story, Standard) ORDER BY created DESC`;
+            const keysJql = epicKeys.map(k => `"${k}"`).join(',');
+            const jql = `(parent in (${keysJql}) OR "Epic Link" in (${keysJql})) AND issuetype in (Task, Story, Standard) ORDER BY created DESC`;
             const res = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -513,13 +784,14 @@ export default function App() {
                 }));
                 setEpicTasksList(tasks);
 
-                const qcBugTask = tasks.find(t => t.summary.toLowerCase().includes('[qc] bugs list') || t.summary.toLowerCase().includes('bugs list'));
-                if (qcBugTask) {
-                    setSelectedTaskKey(qcBugTask.value);
-                    syncSubTaskMetadata(qcBugTask.value);
+                const qcBugTasks = tasks.filter(t => t.summary.toLowerCase().includes('[qc] bugs list') || t.summary.toLowerCase().includes('bugs list'));
+                if (qcBugTasks.length > 0) {
+                    const keys = qcBugTasks.map(t => t.value);
+                    setSelectedTaskKey(keys);
+                    syncSubTaskMetadata(keys);
                 } else if (tasks.length > 0) {
-                    setSelectedTaskKey(tasks[0].value);
-                    syncSubTaskMetadata(tasks[0].value);
+                    setSelectedTaskKey([tasks[0].value]);
+                    syncSubTaskMetadata([tasks[0].value]);
                 }
                 hideLoadingToast();
                 showToast("Loaded tasks for Epic successfully!", 'success');
@@ -538,7 +810,7 @@ export default function App() {
             try {
                 const state = JSON.parse(savedData);
                 if (state.sheetName) setSheetName(state.sheetName);
-                if (state.sheetTabName) setSheetTabName(state.sheetTabName);
+                if (state.sheetTabName) setSheetTabName(Array.isArray(state.sheetTabName) ? state.sheetTabName : [state.sheetTabName].filter(Boolean));
                 if (state.dateReport) setDateReport(state.dateReport);
                 if (state.customReportName) setCustomReportName(state.customReportName);
                 if (state.versionGame) setVersionGame(state.versionGame);
@@ -575,8 +847,8 @@ export default function App() {
                 if (Array.isArray(state.jiraParents)) setJiraParents(state.jiraParents);
                 if (state.selectedParent) setSelectedParent(state.selectedParent);
                 if (Array.isArray(state.availableSheetTabs)) setAvailableSheetTabs(state.availableSheetTabs);
-                if (state.selectedEpicKey) setSelectedEpicKey(state.selectedEpicKey);
-                if (state.selectedTaskKey) setSelectedTaskKey(state.selectedTaskKey);
+                if (state.selectedEpicKey) setSelectedEpicKey(Array.isArray(state.selectedEpicKey) ? state.selectedEpicKey : [state.selectedEpicKey].filter(Boolean));
+                if (state.selectedTaskKey) setSelectedTaskKey(Array.isArray(state.selectedTaskKey) ? state.selectedTaskKey : [state.selectedTaskKey].filter(Boolean));
                 if (state.selectedBoardId) setSelectedBoardId(state.selectedBoardId);
             } catch (e) { }
         } else {
@@ -616,7 +888,7 @@ export default function App() {
                     if (resourcesData.length > 0) {
                         setJiraCloudId(resourcesData[0].id);
                         localStorage.setItem('jira_cloud_id', resourcesData[0].id);
-                    }			
+                    }
 
                     setJiraToken(data.access_token);
                     setJiraRefreshToken(data.refresh_token);
@@ -729,8 +1001,8 @@ export default function App() {
             const tabs = data.sheets.map(s => s.properties.title);
             setAvailableSheetTabs(tabs);
             
-            if (tabs.length > 0 && !sheetTabName) {
-                setSheetTabName(tabs[0]);
+            if (tabs.length > 0 && sheetTabName.length === 0) {
+                setSheetTabName([tabs[0]]);
             }
             
             hideLoadingToast();
@@ -739,6 +1011,268 @@ export default function App() {
             hideLoadingToast();
             showToast("Google Sheets Error: " + error.message, 'error');
         }
+    };
+
+    const fetchSpreadsheetsInFolder = async (folderUrl, token) => {
+        const folderIdMatch = folderUrl.match(/(?:folders\/|d\/|id=)([a-zA-Z0-9-_]+)/);
+        if (!folderIdMatch) return [];
+        const folderId = folderIdMatch[1];
+        const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
+        const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+        const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return data.files || [];
+    };
+
+    const fetchTabsForSpreadsheet = async (spreadsheetId, token) => {
+        const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
+        const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (data.sheets || []).map(s => s.properties.title);
+    };
+
+    const fetchTcBreakdownFromTab = async (fileId, tabName, token) => {
+        if (!fileId || !tabName) return '';
+        try {
+            const url = `https://sheets.googleapis.com/v4/spreadsheets/${fileId}/values/'${encodeURIComponent(tabName)}'`;
+            const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+            if (!res.ok) return '';
+            const data = await res.json();
+            const rows = data.values || [];
+
+            const passedParts = { passed: 0, na: 0, notTested: 0, warning: 0 };
+            const stats = { Passed: '', Failed: '', Blocked: '', 'In-completed': '' };
+
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                for (let j = 2; j < row.length; j++) {
+                    const valCell = row[j] ? row[j].toString().trim() : '';
+                    const labelCell = row[j - 2] ? row[j - 2].toString().trim().toLowerCase() : '';
+
+                    if (!valCell.includes('%')) continue;
+
+                    const cleanPct = valCell.replace('.00%', '%');
+                    const numVal = parseFloat(cleanPct);
+                    if (isNaN(numVal)) continue;
+
+                    if (labelCell === 'passed') {
+                        passedParts.passed = numVal;
+                    } else if (labelCell === 'n/a' || labelCell === 'na') {
+                        passedParts.na = numVal;
+                    } else if (labelCell === 'not tested' || labelCell === 'nottested') {
+                        passedParts.notTested = numVal;
+                    } else if (labelCell.includes('warning')) {
+                        passedParts.warning = numVal;
+                    } else if (numVal !== 0) {
+                        if (labelCell === 'failed') {
+                            stats.Failed = `${cleanPct} Failed`;
+                        } else if (labelCell === 'blocked') {
+                            stats.Blocked = `${cleanPct} Blocked`;
+                        } else if (labelCell.includes('incomplete') || labelCell.includes('in-complete')) {
+                            stats['In-completed'] = `${cleanPct} In-completed`;
+                        }
+                    }
+                }
+            }
+
+            const totalPassed = Number((passedParts.passed + passedParts.na + passedParts.notTested + passedParts.warning).toFixed(2));
+            if (totalPassed > 0) {
+                stats.Passed = `${totalPassed}% Passed`;
+            }
+
+            return ['Passed', 'Failed', 'Blocked', 'In-completed']
+                .map(key => stats[key])
+                .filter(Boolean)
+                .join(', ');
+        } catch {
+            return '';
+        }
+    };
+
+    const resolveTcMappings = async (tcsList, folderLink, token, existingFiles = null, existingTabsMap = null) => {
+        let files = existingFiles && existingFiles.length > 0 ? existingFiles : [];
+        if (files.length === 0 && folderLink && folderLink.includes('drive.google.com')) {
+            files = await fetchSpreadsheetsInFolder(folderLink, token);
+            setDriveFolderFiles(files);
+        }
+
+        const savedCache = getSavedTcMappings();
+        const projectKeyUpper = (sheetName || '').split(',')[0].trim().toUpperCase();
+        const tabsCache = { ...(existingTabsMap || driveFileTabsMap) };
+        const fileIdsToLoadTabs = new Set();
+
+        let resolved = tcsList.map(tc => {
+            const existingInState = inProgressTcs.find(
+                item => item.name.trim().toLowerCase() === tc.name.trim().toLowerCase() && item.selectedFileId
+            );
+            const cacheKey = `${projectKeyUpper}___${tc.name.trim().toLowerCase()}`;
+            const cached = savedCache[cacheKey];
+
+            let matchedFileId = '';
+            let preferredTab = '';
+
+            if (existingInState && files.some(f => f.id === existingInState.selectedFileId)) {
+                matchedFileId = existingInState.selectedFileId;
+                preferredTab = existingInState.selectedTab || '';
+            } else if (cached && cached.fileId && files.some(f => f.id === cached.fileId)) {
+                matchedFileId = cached.fileId;
+                preferredTab = cached.tabName || '';
+            } else {
+                matchedFileId = findBestFileMatch(tc.name, files);
+            }
+
+            if (matchedFileId) fileIdsToLoadTabs.add(matchedFileId);
+            return { ...tc, selectedFileId: matchedFileId, _preferredTab: preferredTab };
+        });
+
+        for (const fileId of fileIdsToLoadTabs) {
+            if (!tabsCache[fileId]) {
+                tabsCache[fileId] = await fetchTabsForSpreadsheet(fileId, token);
+            }
+        }
+        setDriveFileTabsMap(tabsCache);
+
+        resolved = resolved.map(tc => {
+            const tabs = tabsCache[tc.selectedFileId] || [];
+            let matchedTab = '';
+            if (tc._preferredTab && tabs.includes(tc._preferredTab)) {
+                matchedTab = tc._preferredTab;
+            } else {
+                matchedTab = findBestTabMatch(tc.name, tabs);
+            }
+            const { _preferredTab, ...cleanTc } = tc;
+            return { ...cleanTc, selectedTab: matchedTab };
+        });
+
+        setInProgressTcs(resolved);
+        return { resolved, files, tabsCache };
+    };
+
+    const handleLoadInProgressTcs = async () => {
+        if (!sheetTabName || sheetTabName.length === 0) {
+            showToast("Please select Sheet Tab Name first.", 'error');
+            return;
+        }
+        setIsLoadingTcsMapping(true);
+        showToast("Scanning In Progress / Failed TCs & Drive folder...", 'loading');
+
+        try {
+            let token = await getGoogleTokenAsync();
+            const spreadsheetId = "1XF2bOLyXoVM3Py6qYBidSe1tcfOqMuuwg14wnLVf1lA";
+            let folderLink = '';
+            let foundTcs = [];
+
+            for (const tabName of sheetTabName) {
+                const sheetApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${encodeURIComponent(tabName)}'`;
+                let sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                if (sheetRes.status === 401) {
+                    token = await getGoogleTokenAsync(true);
+                    sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                }
+                if (!sheetRes.ok) continue;
+
+                const sheetData = await sheetRes.json();
+                const rows = sheetData.values || [];
+
+                if (!folderLink) {
+                    const a1ApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?ranges='${encodeURIComponent(tabName)}'!A1&fields=sheets.data.rowData.values(hyperlink,formattedValue,textFormatRuns,chipRuns)`;
+                    const a1Res = await fetch(a1ApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                    if (a1Res.ok) {
+                        const a1Data = await a1Res.json();
+                        try {
+                            const cell = a1Data.sheets[0].data[0].rowData[0].values[0];
+                            if (cell.hyperlink) folderLink = cell.hyperlink;
+                            else if (cell.chipRuns?.[0]?.chip?.richLinkProperties?.uri) folderLink = cell.chipRuns[0].chip.richLinkProperties.uri;
+                            else if (cell.textFormatRuns?.find(r => r.format?.link?.uri)) folderLink = cell.textFormatRuns.find(r => r.format?.link?.uri).format.link.uri;
+                            else folderLink = cell.formattedValue || '';
+                            folderLink = folderLink.trim();
+                        } catch { }
+                    }
+                }
+
+                for (let i = 1; i < rows.length; i++) {
+                    const row = rows[i];
+                    const colA = row[0] ? row[0].toString().trim() : '';
+                    const colB = row[1] ? row[1].toString().trim() : '';
+                    let colE = row[4] ? row[4].toString().trim() : '';
+                    const colG = row[6] ? row[6].toString().trim() : '';
+
+                    if (colA && colB && colG) {
+                        const colGLower = colG.toLowerCase();
+                        const colGNormalized = colGLower.replace(/\s+/g, '');
+                        const isFailed = colGLower.includes('fail');
+                        const isInProgress = colGNormalized.includes('inprogress');
+
+                        if (isFailed || isInProgress) {
+                            if (colE && !colE.includes('%') && !isNaN(colE)) colE = ((parseFloat(colE) * 100).toFixed(2) + '%').replace('.00%', '%');
+                            else if (!colE) colE = '0%';
+                            else colE = colE.replace('.00%', '%');
+
+                            foundTcs.push({
+                                id: `${tabName}_${i}`,
+                                name: colA,
+                                status: colG,
+                                remaining: colE,
+                                selectedFileId: '',
+                                selectedTab: ''
+                            });
+                        }
+                    }
+                }
+            }
+
+            const { resolved, files } = await resolveTcMappings(foundTcs, folderLink, token);
+            setIsTcMappingAccordionOpen(true);
+            hideLoadingToast();
+            showToast(`Loaded ${resolved.length} TCs and ${files.length} files from Drive.`, 'success');
+        } catch (err) {
+            hideLoadingToast();
+            showToast("Failed to load TCs: " + err.message, 'error');
+        } finally {
+            setIsLoadingTcsMapping(false);
+        }
+    };
+
+    const handleTcFileChange = async (tcIndex, newFileId) => {
+        const targetTc = inProgressTcs[tcIndex];
+        setInProgressTcs(prev => prev.map((tc, idx) => idx === tcIndex ? { ...tc, selectedFileId: newFileId, selectedTab: '' } : tc));
+
+        if (!newFileId) {
+            if (targetTc) saveTcMappingToCache(sheetName.split(',')[0], targetTc.name, '', '');
+            return;
+        }
+
+        let tabs = driveFileTabsMap[newFileId];
+        if (!tabs) {
+            try {
+                const token = await getGoogleTokenAsync();
+                tabs = await fetchTabsForSpreadsheet(newFileId, token);
+                setDriveFileTabsMap(prev => ({ ...prev, [newFileId]: tabs }));
+            } catch (err) {
+                showToast("Failed to load tabs for selected file.", 'error');
+                return;
+            }
+        }
+
+        const matchedTab = targetTc ? findBestTabMatch(targetTc.name, tabs) : '';
+        if (targetTc) {
+            saveTcMappingToCache(sheetName.split(',')[0], targetTc.name, newFileId, matchedTab);
+        }
+
+        setInProgressTcs(prev => prev.map((tc, idx) => {
+            if (idx !== tcIndex) return tc;
+            return { ...tc, selectedTab: matchedTab };
+        }));
+    };
+
+    const handleTcTabChange = (tcIndex, newTab) => {
+        const targetTc = inProgressTcs[tcIndex];
+        if (targetTc) {
+            saveTcMappingToCache(sheetName.split(',')[0], targetTc.name, targetTc.selectedFileId, newTab);
+        }
+        setInProgressTcs(prev => prev.map((tc, idx) => idx === tcIndex ? { ...tc, selectedTab: newTab } : tc));
     };
 
     const getGameIdFromDriveFolder = async (folderUrl, token) => {
@@ -813,7 +1347,7 @@ export default function App() {
                         if (bData && bData.values && bData.values.length > 0) {
                             const fetchedBoards = bData.values.map(b => ({ id: b.id, name: b.name }));
                             setAvailableBoards(fetchedBoards);
-                            setSelectedBoardId(fetchedBoards[0].id);
+                            setSelectedBoardId(String(fetchedBoards[0].id));
                         }
                     }
                 } catch (e) {
@@ -835,19 +1369,18 @@ export default function App() {
 
             try {
                 let tagSet = new Set();
+                let collectedMeta = [];
                 let jHasMore = true;
                 let currentToken = null;
                 const keysStr = keys.map(k => `"${k}"`).join(',');
-                
-                const activeTypes = Object.keys(checkedIssueTypesMap).filter(k => checkedIssueTypesMap[k]);
-                let typeClause = activeTypes.length > 0 
-                    ? `issuetype in (${activeTypes.map(t => `"${t}"`).join(',')})`
-                    : `issuetype in (Bug, "Bug/Defect", Improvement, Question)`;
-                
-                const tagJql = `project in (${keysStr}) AND ${typeClause} ORDER BY created DESC`;
+                const tagJql = `project in (${keysStr}) ORDER BY created DESC`;
                 
                 while (jHasMore) {
-                    const payload = { jql: tagJql, maxResults: 100, fields: ["summary"] };
+                    const payload = {
+                        jql: tagJql,
+                        maxResults: 100,
+                        fields: ["summary", "status", "priority", "issuetype"]
+                    };
                     if (currentToken) payload.nextPageToken = currentToken;
                     
                     const tRes = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
@@ -859,15 +1392,9 @@ export default function App() {
                     if (tRes.ok) {
                         const d = await tRes.json();
                         const items = d.issues || d.values || [];
-                        items.forEach(iss => {
-                            const summary = iss.fields?.summary || '';
-                            const match = summary.match(/\[([^\]]+)\]/);
-                            if (match) {
-                                tagSet.add(match[1].trim().toUpperCase());
-                            } else {
-                                tagSet.add('OTHERS');
-                            }
-                        });
+                        const meta = extractIssueMetadata(items);
+                        collectedMeta.push(...meta);
+                        meta.forEach(m => tagSet.add(m.tag));
                         
                         if (d.nextPageToken && items.length > 0) currentToken = d.nextPageToken;
                         else jHasMore = false;
@@ -875,6 +1402,8 @@ export default function App() {
                         jHasMore = false;
                     }
                 }
+
+                setScannedJiraIssues(collectedMeta);
 
                 if (tagSet.size > 0) {
                     registerTags(Array.from(tagSet));
@@ -908,6 +1437,28 @@ export default function App() {
         syncEpicsForProject(sheetName.trim());
     };
 
+    const filteredJiraTagsList = useMemo(() => {
+        if (scannedJiraIssues.length === 0) return jiraTagsList;
+
+        const validTags = new Set();
+
+        scannedJiraIssues.forEach(item => {
+            const matchStatus = !!checkedJiraB[item.status];
+            const matchType = !!checkedIssueTypesMap[item.issueType];
+            const matchPriority = !!checkedPrioritiesMap[item.priority];
+
+            if (matchStatus && matchType && matchPriority) {
+                validTags.add(item.tag);
+            }
+        });
+
+        let sorted = Array.from(validTags).sort();
+        if (sorted.includes('OTHERS')) {
+            sorted = ['OTHERS', ...sorted.filter(t => t !== 'OTHERS')];
+        }
+        return sorted;
+    }, [scannedJiraIssues, checkedJiraB, checkedIssueTypesMap, checkedPrioritiesMap, jiraTagsList]);
+
     const toggleAllIssueTypes = (selectAll) => {
         const newMap = {};
         jiraIssueTypesList.forEach(t => { newMap[t] = selectAll; });
@@ -924,9 +1475,11 @@ export default function App() {
     };
 
     const toggleAllJiraTags = (selectAll) => {
-        const newMap = {};
-        jiraTagsList.forEach(t => { newMap[t] = selectAll; });
-        setCheckedJiraTagsMap(newMap);
+        setCheckedJiraTagsMap(prev => {
+            const newMap = { ...prev };
+            filteredJiraTagsList.forEach(t => { newMap[t] = selectAll; });
+            return newMap;
+        });
     };
 
     const toggleAllPriorities = (selectAll) => {
@@ -1016,7 +1569,7 @@ export default function App() {
         const qcNamesInput = qcNames.trim();
         const versionGameInput = versionGame.trim();
         const versionAppInput = versionApp.trim();
-        const sheetTabNameInput = sheetTabName.trim();
+        const sheetTabNameInput = sheetTabName;
         const isAppRequired = chkWebapp || chkApptek;
         const selectedScopes = scopesList.filter(scope => checkedScopesMap[scope] === undefined ? false : checkedScopesMap[scope]);
         const sharedInputValue = linkShared.trim();
@@ -1029,13 +1582,13 @@ export default function App() {
         if (projectKeysInput.length === 0) errors.push("Project Key");
         if (!boardIdInput) errors.push("Board ID");
         if (!customReportNameInput) errors.push("Report Name");
-        if (!sheetTabNameInput) errors.push("Sheet Tab Name");
+        if (!sheetTabNameInput || sheetTabNameInput.length === 0) errors.push("Sheet Tab Name");
         if (!qcNamesInput) errors.push("QC Team");
         if (!versionGameInput) errors.push("Game Version");
         if (isAppRequired && !versionAppInput) errors.push("App Version");
         if (selectedScopes.length === 0) errors.push("Scope of Testing (at least 1)");
 
-        if (activeTabMode === 'hierarchy' && !selectedTaskKey) {
+        if (activeTabMode === 'hierarchy' && (!selectedTaskKey || selectedTaskKey.length === 0)) {
             errors.push("Target Task / [QC] Bugs List");
         }
 	
@@ -1045,11 +1598,11 @@ export default function App() {
             showToast("Missing required fields: " + errors.join(', '), 'error');
             if (errors.includes("Project Key") && projectKeyRef.current) projectKeyRef.current.focus();
             else if (errors.includes("Board ID") && boardIdRef.current) boardIdRef.current.focus();
+            else if (errors.includes("Sheet Tab Name") && sheetTabNameRef.current) sheetTabNameRef.current.focus();
+            else if (errors.includes("Report Name") && reportNameRef.current) reportNameRef.current.focus();
             else if (errors.includes("QC Team") && qcTeamRef.current) qcTeamRef.current.focus();
             else if (errors.includes("Game Version") && gameVersionRef.current) gameVersionRef.current.focus();
             else if (errors.includes("App Version") && appVersionRef.current) appVersionRef.current.focus();
-            else if (errors.includes("Sheet Tab Name") && sheetTabNameRef.current) sheetTabNameRef.current.focus();
-            else if (errors.includes("Report Name") && reportNameRef.current) reportNameRef.current.focus();
             return;
         }
 
@@ -1057,7 +1610,6 @@ export default function App() {
 
         try {
             let finalGameId = projectKeysInput[0];
-            const actualSheetTabName = sheetTabNameInput;
             const urlInput = "https://docs.google.com/spreadsheets/d/1XF2bOLyXoVM3Py6qYBidSe1tcfOqMuuwg14wnLVf1lA/edit?gid=45247494#gid=45247494";
 
             setOutputReport('');
@@ -1076,48 +1628,158 @@ export default function App() {
             let finalReport = '';
             let autoTestcaseLink = '';
             let rawSheetItems = [];
+            let detectedInProgressTcs = [];
+            let doneHeaderPercent = '0%';
+            let inProgressHeaderPercent = '0%';
+            let remainingHeaderPercent = '0%';
+            let sheetValidationErrors = [];
 
             try {
                 const spreadsheetIdMatch = urlInput.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
                 if (!spreadsheetIdMatch) throw new Error("Invalid spreadsheet URL.");
                 const spreadsheetId = spreadsheetIdMatch[1];
-                const sheetApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${encodeURIComponent(actualSheetTabName)}'`;
-                let sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
-                if (sheetRes.status === 401) {
-                    token = await getGoogleTokenAsync(true);
-                    sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
-                }
-                if (!sheetRes.ok) {
-                    if (sheetRes.status === 403) throw new Error("Permission denied. Check sharing settings.");
-                    if (sheetRes.status === 400) throw new Error(`Tab '${actualSheetTabName}' not found.`);
-                    throw new Error(`Google Sheets API Error: ${sheetRes.statusText}`);
-                }
-                const sheetData = await sheetRes.json();
-                const rows = sheetData.values || [];
-                const a1ApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?ranges='${encodeURIComponent(actualSheetTabName)}'!A1&fields=sheets.data.rowData.values(hyperlink,formattedValue,textFormatRuns,chipRuns)`;
-                const a1Res = await fetch(a1ApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
-                if (a1Res.ok) {
-                    const a1Data = await a1Res.json();
-                    try {
-                        const cell = a1Data.sheets[0].data[0].rowData[0].values[0];
-                        let extractedLink = '';
-                        if (cell.hyperlink) extractedLink = cell.hyperlink;
-                        else if (cell.chipRuns && cell.chipRuns.length > 0) {
-                            for (const run of cell.chipRuns) {
-                                if (run.chip && run.chip.richLinkProperties && run.chip.richLinkProperties.uri) { extractedLink = run.chip.richLinkProperties.uri; break; }
+                
+                for (const tabName of sheetTabNameInput) {
+                    const sheetApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${encodeURIComponent(tabName)}'`;
+                    let sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                    if (sheetRes.status === 401) {
+                        token = await getGoogleTokenAsync(true);
+                        sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                    }
+                    if (!sheetRes.ok) {
+                        if (sheetRes.status === 403) throw new Error("Permission denied. Check sharing settings.");
+                        if (sheetRes.status === 400) throw new Error(`Tab '${tabName}' not found.`);
+                        throw new Error(`Google Sheets API Error: ${sheetRes.statusText}`);
+                    }
+                    const sheetData = await sheetRes.json();
+                    const rows = sheetData.values || [];
+                    
+                    if (!autoTestcaseLink) {
+                        const a1ApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?ranges='${encodeURIComponent(tabName)}'!A1&fields=sheets.data.rowData.values(hyperlink,formattedValue,textFormatRuns,chipRuns)`;
+                        const a1Res = await fetch(a1ApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+                        if (a1Res.ok) {
+                            const a1Data = await a1Res.json();
+                            try {
+                                const cell = a1Data.sheets[0].data[0].rowData[0].values[0];
+                                let extractedLink = '';
+                                if (cell.hyperlink) extractedLink = cell.hyperlink;
+                                else if (cell.chipRuns && cell.chipRuns.length > 0) {
+                                    for (const run of cell.chipRuns) {
+                                        if (run.chip && run.chip.richLinkProperties && run.chip.richLinkProperties.uri) { extractedLink = run.chip.richLinkProperties.uri; break; }
+                                    }
+                                } else if (cell.textFormatRuns && cell.textFormatRuns.length > 0) {
+                                    for (const run of cell.textFormatRuns) {
+                                        if (run.format && run.format.link && run.format.link.uri) { extractedLink = run.format.link.uri; break; }
+                                    }
+                                }
+                                if (!extractedLink) extractedLink = cell.formattedValue || '';
+                                autoTestcaseLink = extractedLink.trim();
+                            } catch (e) {
+                                autoTestcaseLink = (rows.length > 0 && rows[0].length > 0) ? rows[0][0].toString().trim() : '';
                             }
-                        } else if (cell.textFormatRuns && cell.textFormatRuns.length > 0) {
-                            for (const run of cell.textFormatRuns) {
-                                if (run.format && run.format.link && run.format.link.uri) { extractedLink = run.format.link.uri; break; }
+                        } else {
+                            autoTestcaseLink = (rows.length > 0 && rows[0].length > 0) ? rows[0][0].toString().trim() : '';
+                        }
+                    }
+
+                    if (rows.length > 1) {
+                        for (let i = 1; i < rows.length; i++) {
+                            const row = rows[i];
+                            for (let j = 0; j < row.length; j++) {
+                                const cellText = row[j] ? row[j].toString().trim().toLowerCase() : '';
+                                if (cellText === '% done') {
+                                    let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
+                                    if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
+                                    else if (nextVal) nextVal = nextVal.replace('.00%', '%');
+                                    doneHeaderPercent = nextVal || '0%';
+                                } else if (cellText === '% in progress') {
+                                    let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
+                                    if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
+                                    else if (nextVal) nextVal = nextVal.replace('.00%', '%');
+                                    inProgressHeaderPercent = nextVal || '0%';
+                                } else if (cellText === '% remaining') {
+                                    let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
+                                    if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
+                                    else if (nextVal) nextVal = nextVal.replace('.00%', '%');
+                                    remainingHeaderPercent = nextVal || '0%';
+                                }
+                            }
+
+                            const colA = row[0] ? row[0].toString().trim() : '';
+                            const colB = row[1] ? row[1].toString().trim() : '';
+                            let colE = row[4] ? row[4].toString().trim() : '';
+                            const colG = row[6] ? row[6].toString().trim() : '';
+                            const colH = row[7] ? row[7].toString().trim() : '';
+
+                            if (colA && colB && colG) {
+                                let statusKey = colG.toUpperCase();
+                                if (statusKey === 'REMAINING') statusKey = 'REMAINS';
+
+                                const colGLower = colG.toLowerCase();
+                                const colGNormalized = colGLower.replace(/\s+/g, '');
+                                const colHLower = colH.toLowerCase();
+
+                                const isStatusFailed = colGLower.includes('fail');
+                                const isStatusBlocked = colGLower.includes('block');
+                                const isStatusInProgress = colGNormalized.includes('inprogress');
+
+                                if (isStatusFailed || isStatusBlocked || isStatusInProgress) {
+                                    statusKey = 'IN PROGRESS';
+                                }
+
+                                if (colE && !colE.includes('%') && !isNaN(colE)) colE = ((parseFloat(colE) * 100).toFixed(2) + '%').replace('.00%', '%');
+                                else if (!colE) colE = '0%';
+                                else colE = colE.replace('.00%', '%');
+
+                                if (isStatusFailed || isStatusInProgress) {
+                                    detectedInProgressTcs.push({
+                                        id: `${tabName}_${i}`,
+                                        name: colA,
+                                        status: colG,
+                                        remaining: colE,
+                                        selectedFileId: '',
+                                        selectedTab: ''
+                                    });
+                                }
+
+                                if (statusKey === 'REMAINS' && colE !== '100%') {
+                                    sheetValidationErrors.push(`- [${colA}]: Is in REMAINS but % Remaining = ${colE} (Must be 100%)`);
+                                }
+                                if (statusKey === 'DONE' && colE !== '0%') {
+                                    sheetValidationErrors.push(`- [${colA}]: Is in DONE but % Remaining = ${colE} (Must be 0%)`);
+                                }
+
+                                const hasRemainingPercent = colE && colE !== '0%' && parseFloat(colE) !== 0;
+                                let displayRemaining = colE;
+
+                                if (statusKey === 'IN PROGRESS') {
+                                    if (isStatusFailed) {
+                                        if (!hasRemainingPercent) continue;
+                                        displayRemaining = `${colE} Failed`;
+                                    } else if (isStatusInProgress && hasRemainingPercent) {
+                                        displayRemaining = `${colE} In-completed`;
+                                    } else if (isStatusBlocked && hasRemainingPercent) {
+                                        displayRemaining = `${colE} Blocked`;
+                                    }
+                                }
+
+                                if (statusKey === 'DONE' && colHLower.includes('warning')) {
+                                    displayRemaining = 'Passed with warning';
+                                }
+
+                                let disp = displayRemaining;
+                                if (statusKey === 'DONE' && disp !== 'Passed with warning') disp = '';
+                                if (statusKey === 'REMAINS') disp = '';
+
+                                rawSheetItems.push({
+                                    name: colA,
+                                    statusKey: statusKey,
+                                    displayValue: disp, 
+                                    rowOriginalIndex: rawSheetItems.length
+                                });
                             }
                         }
-                        if (!extractedLink) extractedLink = cell.formattedValue || '';
-                        autoTestcaseLink = extractedLink.trim();
-                    } catch (e) {
-                        autoTestcaseLink = (rows.length > 0 && rows[0].length > 0) ? rows[0][0].toString().trim() : '';
                     }
-                } else {
-                    autoTestcaseLink = (rows.length > 0 && rows[0].length > 0) ? rows[0][0].toString().trim() : '';
                 }
 
                 if (autoTestcaseLink && (autoTestcaseLink.includes("drive.google.com") || autoTestcaseLink.includes("docs.google.com"))) {
@@ -1131,80 +1793,38 @@ export default function App() {
                     if (driveCheck.id) finalGameId = driveCheck.id;
                 }
 
-                let doneHeaderPercent = '0%';
-                let inProgressHeaderPercent = '0%';
-                let remainingHeaderPercent = '0%';
-                let sheetValidationErrors = [];
+                if (detectedInProgressTcs.length > 0 && rawSheetItems.length > 0) {
+                    showToast('Auto-matching & reading detailed % from TC sheets...', 'loading');
+                    const { resolved: activeMappings } = await resolveTcMappings(detectedInProgressTcs, autoTestcaseLink, token);
+                    const breakdownCache = {};
+                    let hasUnmatched = false;
 
-                if (rows.length > 1) {
-                    for (let i = 1; i < rows.length; i++) {
-                        const row = rows[i];
-                        for (let j = 0; j < row.length; j++) {
-                            const cellText = row[j] ? row[j].toString().trim().toLowerCase() : '';
-                            if (cellText === '% done') {
-                                let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
-                                if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
-                                else if (nextVal) nextVal = nextVal.replace('.00%', '%');
-                                doneHeaderPercent = nextVal || '0%';
-                            } else if (cellText === '% in progress') {
-                                let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
-                                if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
-                                else if (nextVal) nextVal = nextVal.replace('.00%', '%');
-                                inProgressHeaderPercent = nextVal || '0%';
-                            } else if (cellText === '% remaining') {
-                                let nextVal = row[j + 1] ? row[j + 1].toString().trim() : '';
-                                if (nextVal && !nextVal.includes('%') && !isNaN(nextVal)) nextVal = ((parseFloat(nextVal) * 100).toFixed(2) + '%').replace('.00%', '%');
-                                else if (nextVal) nextVal = nextVal.replace('.00%', '%');
-                                remainingHeaderPercent = nextVal || '0%';
+                    for (const item of rawSheetItems) {
+                        if (item.statusKey !== 'IN PROGRESS') continue;
+
+                        const mappedTc = activeMappings.find(
+                            tc => tc.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+                        );
+
+                        if (mappedTc && mappedTc.selectedFileId && mappedTc.selectedTab) {
+                            const cacheKey = `${mappedTc.selectedFileId}___${mappedTc.selectedTab}`;
+                            if (breakdownCache[cacheKey] === undefined) {
+                                breakdownCache[cacheKey] = await fetchTcBreakdownFromTab(mappedTc.selectedFileId, mappedTc.selectedTab, token);
                             }
-                        }
-
-                        const colA = row[0] ? row[0].toString().trim() : '';
-                        const colB = row[1] ? row[1].toString().trim() : '';
-                        let colE = row[4] ? row[4].toString().trim() : '';
-                        const colG = row[6] ? row[6].toString().trim() : '';
-                        const colH = row[7] ? row[7].toString().trim() : '';
-
-                        if (colA && colB && colG) {
-                            let statusKey = colG.toUpperCase();
-                            if (statusKey === 'REMAINING') statusKey = 'REMAINS';
-
-                            let isStatusFailed = colG.toLowerCase().includes('fail');
-                            if (isStatusFailed) {
-                                statusKey = 'IN PROGRESS'; 
+                            if (breakdownCache[cacheKey]) {
+                                item.displayValue = breakdownCache[cacheKey];
                             }
-
-                            if (colE && !colE.includes('%') && !isNaN(colE)) colE = ((parseFloat(colE) * 100).toFixed(2) + '%').replace('.00%', '%');
-                            else if (!colE) colE = '0%';
-                            else colE = colE.replace('.00%', '%');
-
-                            if (statusKey === 'REMAINS' && colE !== '100%') {
-                                sheetValidationErrors.push(`- [${colA}]: Is in REMAINS but % Remaining = ${colE} (Must be 100%)`);
-                            }
-                            if (statusKey === 'DONE' && colE !== '0%') {
-                                sheetValidationErrors.push(`- [${colA}]: Is in DONE but % Remaining = ${colE} (Must be 0%)`);
-                            }
-                            
-                            let displayRemaining = colE;
-                            
-                            if ((statusKey === 'IN PROGRESS' && colH.toLowerCase().includes('failed')) || isStatusFailed) {
-                                displayRemaining = 'Failed';
-                            }
-                            if (statusKey === 'DONE' && colH.toLowerCase().includes('warning')) displayRemaining = 'Passed with warning';
-                            
-                            let disp = displayRemaining;
-                            if (statusKey === 'DONE' && disp !== 'Passed with warning') disp = '';
-                            if (statusKey === 'REMAINS') disp = '';
-
-                            rawSheetItems.push({
-                                name: colA,
-                                statusKey: statusKey,
-                                displayValue: disp, 
-                                rowOriginalIndex: i
-                            });
+                        } else if (mappedTc) {
+                            hasUnmatched = true;
                         }
                     }
 
+                    if (hasUnmatched) {
+                        setIsTcMappingAccordionOpen(true);
+                    }
+                }
+
+                if (rawSheetItems.length > 0) {
                     let normalizedItems = rawSheetItems.map(item => {
                         let lower = item.name.toLowerCase();
                         let finalName = item.name;
@@ -1376,9 +1996,6 @@ export default function App() {
 
                         subGroupItems.forEach(item => {
                             let textVal = item.isMergedString ? item.mergedVal : item.displayValue;
-                            if (item.statusKey === 'IN PROGRESS' && textVal && textVal.includes('%')) {
-                                textVal = `Remain ${textVal}`;
-                            }
                             let lineText = textVal ? `  + ${item.name}: ${textVal}\n` : `  + ${item.name}\n`;
                             globalMergedLines.push({ text: lineText, rowOriginalIndex: item.rowOriginalIndex || 9999, statusKey: item.statusKey });
                         });
@@ -1440,10 +2057,11 @@ export default function App() {
                 let finalJql = "";
 
                 if (activeTabMode === 'hierarchy') {
-                    finalJql = `parent = "${selectedTaskKey}" AND ${typeClause} ORDER BY created DESC`;
+                    const tasksJql = selectedTaskKey.map(k => `"${k}"`).join(',');
+                    finalJql = `parent in (${tasksJql}) AND ${typeClause} ORDER BY created DESC`;
 
-                    if (selectedEpicKey) {
-                        const ep = epicOptions.find(e => e.value === selectedEpicKey);
+                    if (selectedEpicKey.length > 0) {
+                        const ep = epicOptions.find(e => e.value === selectedEpicKey[0]);
                         if (ep) targetName = ep.label.replace(/\s*\([^)]*\)$/, '');
                     }
                 } else {
@@ -1516,7 +2134,6 @@ export default function App() {
                     let issueTypeNameRaw = (issue.fields.issuetype && issue.fields.issuetype.name) ? issue.fields.issuetype.name.trim() : 'Unknown';
                     let issueTypeName = issueTypeNameRaw.toUpperCase();
 
-                    // Check if User UnTicked it in dynamic list UI
                     if (jiraIssueTypesList.length > 0 && checkedIssueTypesMap[issueTypeNameRaw] === false) {
                         return;
                     }
@@ -1737,6 +2354,7 @@ export default function App() {
                             if (line.startsWith("- ") || line.startsWith("+ ")) return "  " + line;
                             return "  - " + line;
                         }).join('\n');
+                        linksCollected.push(formattedBlock);
                     } else {
                         let isNested = preprodLines.length > 1 || preprodLines[0].includes(":");
                         if (isNested) {
@@ -1815,6 +2433,12 @@ export default function App() {
     };
 
     const statusPillList = Array.from(new Set(jiraStatuses.map(cleanStatusName)));
+    const selectedScopesCount = scopesList.filter(s => !!checkedScopesMap[s]).length;
+    const activeStatusCount = statusPillList.filter(s => !!checkedJiraB[s]).length;
+    const activeIssueTypesCount = jiraIssueTypesList.filter(t => !!checkedIssueTypesMap[t]).length;
+    const activePrioritiesCount = jiraPrioritiesList.filter(p => !!checkedPrioritiesMap[p]).length;
+    const activeTagsCount = filteredJiraTagsList.filter(t => !!checkedJiraTagsMap[t]).length;
+    const boardOptions = availableBoards.map(b => ({ value: String(b.id), label: `${b.name} (${b.id})` }));
 
     const handleSwitchMode = (mode) => {
         setActiveTabMode(mode);
@@ -1822,602 +2446,728 @@ export default function App() {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 text-slate-800 font-sans p-6 pb-36">
-            <header className="w-full mb-6 flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center shadow-sm">
-                        <svg className="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                    </div>
-                    <div>
-                        <h1 className="text-lg font-extrabold text-slate-900 tracking-tight">QC Report Tool</h1>
-                        <p className="text-xs text-slate-500 font-medium">Internal Report Generator</p>
-                    </div>
-                </div>
-
-                <div className="bg-slate-200/80 p-1 rounded-2xl flex items-center gap-1 shadow-inner border border-slate-300">
-                    <button
-                        type="button"
-                        onClick={() => handleSwitchMode('classic')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${activeTabMode === 'classic' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                    >
-                        Standard Flow (Old Board)
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => handleSwitchMode('hierarchy')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${activeTabMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                    >
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Hierarchical Flow (New Board)
-                    </button>
-                </div>
-
-                <div className="flex items-center gap-4">
-                    {workspaces.length > 0 && jiraToken && (
-                        <div className="flex items-center gap-2">
-                            <label className="text-xs font-semibold text-slate-600">Workspace:</label>
-                            <select 
-                                value={jiraCloudId || ''} 
-                                onChange={e => {
-                                    const newCloudId = e.target.value;
-                                    setJiraCloudId(newCloudId);
-                                    localStorage.setItem('jira_cloud_id', newCloudId);
-                                    setAvailableProjects([]);
-                                    setEpicOptions([]);
-                                    setEpicTasksList([]);
-                                    setSelectedEpicKey('');
-                                    setSelectedTaskKey('');
-                                    setJiraStatuses([]);
-                                    setJiraPrioritiesList([]);
-                                    setJiraIssueTypesList([]);
-                                    setJiraTagsList([]);
-                                    setAuthTrigger(prev => prev + 1);
-                                    showToast("Switched Jira Workspace", 'success');
-                                }}
-                                className="h-10 px-3 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-600 shadow-sm"
-                            >
-                                {workspaces.map(ws => (
-                                    <option key={ws.id} value={ws.id}>
-                                        {ws.name} ({extractDomain(ws.url)})
-                                    </option>
-                                ))}
-                            </select>
+        <div className="min-h-screen bg-slate-100 text-slate-800 font-sans pb-32">
+            <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-3 shadow-sm">
+                <div className="max-w-[1600px] mx-auto flex flex-wrap justify-between items-center gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                         </div>
-                    )}
+                        <div>
+                            <h1 className="text-base font-extrabold text-slate-900 tracking-tight leading-tight">QC Report Tool</h1>
+                            <p className="text-[11px] text-slate-500 font-medium">Internal Report Generator</p>
+                        </div>
+                    </div>
 
-                    <div className="flex items-center gap-3 bg-white/90 border border-slate-200 px-4 py-2 rounded-2xl backdrop-blur-md shadow-sm">
-                        <span className={`w-2.5 h-2.5 rounded-full ${jiraToken && jiraCloudId ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-400'}`}></span>
-                        <span className="text-xs font-semibold text-slate-700">
-                            {jiraToken && jiraCloudId ? "Jira Connected" : "Jira Disconnected"}
-                        </span>
-                        {jiraToken && jiraCloudId ? (
-                            <button onClick={handleJiraDisconnect} className="text-xs px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl border border-slate-300 transition-all">
-                                Disconnect
-                            </button>
-                        ) : (
-                            <button onClick={initiateJiraSSO} className="text-xs px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all">
-                                Connect SSO
-                            </button>
+                    <div className="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200 w-fit">
+                        <button
+                            type="button"
+                            onClick={() => handleSwitchMode('classic')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'classic' ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}`}
+                        >
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
+                            Standard Flow
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleSwitchMode('hierarchy')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                        >
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
+                            Tree Flow
+                        </button>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                        {workspaces.length > 0 && jiraToken && (
+                            <div className="relative flex items-center group">
+                                <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
+                                    <svg className="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                </div>
+                                <select 
+                                    value={jiraCloudId || ''} 
+                                    onChange={e => {
+                                        const newCloudId = e.target.value;
+                                        setJiraCloudId(newCloudId);
+                                        localStorage.setItem('jira_cloud_id', newCloudId);
+                                        setAvailableProjects([]);
+                                        setEpicOptions([]);
+                                        setEpicTasksList([]);
+                                        setSelectedEpicKey([]);
+                                        setSelectedTaskKey([]);
+                                        setJiraStatuses([]);
+                                        setJiraPrioritiesList([]);
+                                        setJiraIssueTypesList([]);
+                                        setJiraTagsList([]);
+                                        setScannedJiraIssues([]);
+                                        setAuthTrigger(prev => prev + 1);
+                                        showToast("Switched Jira Workspace", 'success');
+                                    }}
+                                    className="h-9 pl-8 pr-8 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-300 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer appearance-none transition-all"
+                                    style={{ WebkitAppearance: 'none', MozAppearance: 'none' }}
+                                >
+                                    {workspaces.map(ws => (
+                                        <option key={ws.id} value={ws.id}>
+                                            {ws.name} ({extractDomain(ws.url)})
+                                        </option>
+                                    ))}
+                                </select>
+                                <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
+                                    <svg className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4" /></svg>
+                                </div>
+                            </div>
                         )}
+
+                        <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                            <span className={`w-2 h-2 rounded-full ${jiraToken && jiraCloudId ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-400'}`}></span>
+                            <span className="text-xs font-semibold text-slate-700 hidden sm:inline-block">
+                                {jiraToken && jiraCloudId ? "Jira Connected" : "Disconnected"}
+                            </span>
+                            {jiraToken && jiraCloudId ? (
+                                <button onClick={handleJiraDisconnect} className="text-[11px] px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-lg border border-slate-300 transition-all">
+                                    Disconnect
+                                </button>
+                            ) : (
+                                <button onClick={initiateJiraSSO} className="text-xs px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow-sm transition-all">
+                                    Connect SSO
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
             </header>
 
-            <main className="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
-                    <h2 className="text-sm font-bold text-slate-800 tracking-wide flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
-                            <span>{activeTabMode === 'hierarchy' ? "Board & Epic/Task Tree" : "Project Details"}</span>
-                        </div>
-                        {activeTabMode === 'hierarchy' && (
-                            <span className="text-[10px] bg-indigo-100 text-indigo-700 font-bold px-2 py-0.5 rounded-md">Tree Mode</span>
-                        )}
-                    </h2>
-
-                    <div className="flex flex-col gap-1.5">
-                        <label className="text-xs font-semibold text-slate-600">1. Project Key (Board Project)</label>
-                        <div className="flex gap-2">
-                            <div className="flex-1">
-                                <SearchableDropdown 
-                                    ref={projectKeyRef}
-                                    options={availableProjects} 
-                                    value={sheetName} 
-                                    onChange={val => {
-                                        setSheetName(val);
-                                        setFormErrors(prev => prev.filter(err => err !== "Project Key"));
-                                    }} 
-                                    placeholder="Select Project Key (e.g. STR)..."
-                                    isError={formErrors.includes("Project Key")}
-                                />
+            <div className="max-w-[1600px] mx-auto px-6 pt-6 flex flex-col gap-6">
+                <main className="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">1</span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">Data Sources</h2>
+                                    <p className="text-[11px] text-slate-400 font-medium">Jira Board & Google Sheet</p>
+                                </div>
                             </div>
-                            <button type="button" onClick={handleLoadStatuses} className="px-3.5 h-10 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1">
-                                <span>↻ Sync</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5 bg-indigo-50/40 p-3 rounded-xl border border-indigo-100">
-                        <label className="text-xs font-bold text-indigo-900">Board ID <span className="text-rose-500">*</span></label>
-                        <div className="flex gap-2">
-                            <input
-                                ref={boardIdRef}
-                                type="text"
-                                value={selectedBoardId}
-                                onChange={e => {
-                                    setSelectedBoardId(e.target.value);
-                                    setFormErrors(prev => prev.filter(err => err !== "Board ID"));
-                                }}
-                                placeholder="Type or select Board ID..."
-                                className={`flex-1 h-10 px-3 bg-white border rounded-xl text-xs font-medium text-slate-800 focus:outline-none transition-colors ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                            />
-                            {availableBoards.length > 0 && (
-                                <select
-                                    onChange={e => {
-                                        if (e.target.value) {
-                                            setSelectedBoardId(e.target.value);
-                                            setFormErrors(prev => prev.filter(err => err !== "Board ID"));
-                                        }
-                                    }}
-                                    className="w-10 h-10 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 cursor-pointer outline-none focus:border-indigo-600"
-                                >
-                                    <option value="">▼</option>
-                                    {availableBoards.map(b => (
-                                        <option key={b.id} value={b.id}>{b.name} ({b.id})</option>
-                                    ))}
-                                </select>
+                            {activeTabMode === 'hierarchy' && (
+                                <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-md">Tree Mode</span>
                             )}
                         </div>
-                    </div>
 
-                    {activeTabMode === 'hierarchy' ? (
-                        <div className="flex flex-col gap-3 p-3 bg-indigo-50/40 rounded-xl border border-indigo-100">
+                        <div className="flex flex-col gap-3.5">
                             <div className="flex flex-col gap-1.5">
-                                <div className="flex justify-between items-center">
-                                    <label className="text-xs font-bold text-indigo-900">2. Select Epic (Game)</label>
-                                    {isLoadingEpics && <span className="text-[10px] text-indigo-600 animate-pulse font-medium">Syncing Epics...</span>}
-                                </div>
-                                <SearchableDropdown
-                                    options={epicOptions}
-                                    value={selectedEpicKey}
-                                    onChange={handleEpicSelect}
-                                    placeholder={isLoadingEpics ? "Syncing Epics..." : "Select Epic..."}
-                                />
-                            </div>
-
-                            <div className="flex flex-col gap-1.5">
-                                <div className="flex justify-between items-center">
-                                    <label className="text-xs font-bold text-indigo-900">3. Target Task ([QC] Bugs List)</label>
-                                    {isLoadingTasks && <span className="text-[10px] text-indigo-600 animate-pulse font-medium">Loading Tasks...</span>}
-                                </div>
-                                <SearchableDropdown
-                                    options={epicTasksList}
-                                    value={selectedTaskKey}
-                                    onChange={val => {
-                                        setSelectedTaskKey(val);
-                                        syncSubTaskMetadata(val);
-                                    }}
-                                    placeholder={isLoadingTasks ? "Loading tasks..." : "Select Task (Default [QC] Bugs List)..."}
-                                    isError={formErrors.includes("Target Task / [QC] Bugs List")}
-                                />
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="flex flex-col gap-3">
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs font-semibold text-slate-600">Epic Filter</label>
-                                <select value={selectedParent} onChange={e => setSelectedParent(e.target.value)} className="h-10 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-600">
-                                    <option value="All">Default</option>
-                                    {jiraParents.map(p => <option key={p.key} value={p.key}>{p.name} ({p.key})</option>)}
-                                </select>
-                            </div>
-                        </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Sheet Tab Name</label>
-                            <div className="flex gap-2">
-                                <div className="flex-1">
-                                    <SearchableDropdown 
-                                        ref={sheetTabNameRef}
-                                        options={availableSheetTabs.map(t => ({ value: t, label: t }))} 
-                                        value={sheetTabName} 
-                                        onChange={val => {
-                                            setSheetTabName(val);
-                                            setFormErrors(prev => prev.filter(err => err !== "Sheet Tab Name"));
-                                        }} 
-                                        placeholder="Select Tab..."
-                                        isError={formErrors.includes("Sheet Tab Name")}
-                                    />
-                                </div>
-                                <button type="button" onClick={handleLoadTabs} className="px-3.5 h-10 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl shadow-sm transition-all flex items-center justify-center">
-                                    <span>↻ Load</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Report Date</label>
-                            <input type="date" value={dateReport} onChange={e => setDateReport(e.target.value)} className="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-600" />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Report Name <span className="text-rose-500">*</span></label>
-                            <input 
-                                ref={reportNameRef}
-                                type="text" 
-                                value={customReportName} 
-                                onChange={e => {
-                                    setCustomReportName(e.target.value);
-                                    setFormErrors(prev => prev.filter(err => err !== "Report Name"));
-                                }} 
-                                placeholder="Required: Enter Report Name" 
-                                className={`w-full h-10 px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-800 focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`} 
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Testing Status</label>
-                            <input type="text" value={testingStatus} onChange={e => setTestingStatus(e.target.value)} placeholder="In-testing..." className="h-10 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-600" />
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                        <label className="text-xs font-semibold text-slate-600">QC Team</label>
-                        <div className="relative">
-                            <input
-                                ref={qcTeamRef}
-                                type="text"
-                                value={qcNames}
-                                onChange={e => {
-                                    setQcNames(e.target.value);
-                                    setFormErrors(prev => prev.filter(err => err !== "QC Team"));
-                                }}
-                                placeholder="Victor, Anna..."
-                                className={`w-full h-10 pl-9 pr-3.5 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                            />
-                            <svg className={`w-4 h-4 absolute left-3 top-3 ${formErrors.includes("QC Team") ? 'text-rose-500' : 'text-slate-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-                        </div>
-                    </div>
-
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden mt-1">
-                        <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                            <span>Jira Status Settings</span>
-                            <span className="text-slate-400">{isAccordionOpen ? '▲' : '▼'}</span>
-                        </button>
-
-                        {isAccordionOpen && (
-                            <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                {statusPillList.length === 0 ? (
-                                    <div className="p-4 text-center text-xs text-slate-400 italic">
-                                        No status available. Please select a Project Key and click <strong>↻ Sync</strong>.
+                                <label className="text-xs font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-2">
+                                    <div className="flex-1 min-w-0">
+                                        <SearchableDropdown 
+    ref={projectKeyRef}
+    options={availableProjects} 
+    value={sheetName} 
+    onChange={val => {
+        if (val !== sheetName) {
+            setSelectedEpicKey([]);
+            setEpicOptions([]);
+            setSelectedTaskKey([]);
+            setEpicTasksList([]);
+            setSelectedParent('All');
+            setJiraParents([]);
+        }
+        setSheetName(val);
+        setFormErrors(prev => prev.filter(err => err !== "Project Key"));
+    }} 
+    placeholder="Select Project Key (e.g. STR)..."
+    isError={formErrors.includes("Project Key")}
+/>
                                     </div>
-                                ) : (
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                        <div className="flex flex-col gap-2">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Count</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('B', true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            {statusPillList.map(s => { 
-                                                const isChecked = !!checkedJiraB[s];
-                                                return (
-                                                    <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                        <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
+                                    <button type="button" onClick={handleLoadStatuses} className="px-3 h-[38px] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-1 shrink-0">
+                                        <span>↻ Sync</span>
+                                    </button>
+                                </div>
+                            </div>
 
-                                        <div className="flex flex-col gap-2">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Unverified</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('Unverified', true)} className="text-amber-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('Unverified', false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            {statusPillList.map(s => {
-                                                const isChecked = !!checkedJiraUnverified[s];
-                                                return (
-                                                    <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                        <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
+                            <div className="flex flex-col gap-1.5">
+    <label className="text-xs font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
+    <ComboboxInput
+        ref={boardIdRef}
+        options={boardOptions}
+        value={selectedBoardId}
+        onChange={val => {
+            setSelectedBoardId(val);
+            setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+        }}
+        placeholder="Type or select Board ID..."
+        isError={formErrors.includes("Board ID")}
+    />
+</div>
 
-                                        <div className="flex flex-col gap-2">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Pending</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('Pending', true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllJiraCategory('Pending', false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
+                            {activeTabMode === 'hierarchy' ? (
+                                <div className="flex flex-col gap-3 p-3.5 bg-indigo-50/50 rounded-xl border border-indigo-100">
+                                    <div className="flex flex-col gap-1.5">
+                                        <div className="flex justify-between items-center">
+                                            <label className="text-xs font-bold text-indigo-900">Select Epic ( Game Id - TESTING )</label>
+                                            {isLoadingEpics && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Syncing...</span>}
+                                        </div>
+                                        <SearchableDropdown
+                                            isMulti={true}
+                                            options={epicOptions}
+                                            value={selectedEpicKey}
+                                            onChange={handleEpicSelect}
+                                            placeholder={isLoadingEpics ? "Syncing Epics..." : "Select Epic..."}
+                                        />
+                                    </div>
+
+                                    <div className="flex flex-col gap-1.5">
+                                        <div className="flex justify-between items-center">
+                                            <label className="text-xs font-bold text-indigo-900">Select Task - ( [QC] Bug List )<span className="text-rose-500">*</span></label>
+                                            {isLoadingTasks && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Loading...</span>}
+                                        </div>
+                                        <SearchableDropdown
+                                            isMulti={true}
+                                            options={epicTasksList}
+                                            value={selectedTaskKey}
+                                            onChange={val => {
+                                                setSelectedTaskKey(val);
+                                                syncSubTaskMetadata(val);
+                                            }}
+                                            placeholder={isLoadingTasks ? "Loading tasks..." : "Select Task (Default [QC] Bugs List)..."}
+                                            isError={formErrors.includes("Target Task / [QC] Bugs List")}
+                                        />
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Epic Filter</label>
+                                    <select value={selectedParent} onChange={e => setSelectedParent(e.target.value)} className="h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600">
+                                        <option value="All">All Epics (Default)</option>
+                                        {jiraParents.map(p => <option key={p.key} value={p.key}>{p.name} ({p.key})</option>)}
+                                    </select>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-2">
+                                    <div className="flex-1 min-w-0">
+                                        <SearchableDropdown 
+                                            isMulti={true}
+                                            ref={sheetTabNameRef}
+                                            options={availableSheetTabs.map(t => ({ value: t, label: t }))} 
+                                            value={sheetTabName} 
+                                            onChange={val => {
+                                                setSheetTabName(val);
+                                                setFormErrors(prev => prev.filter(err => err !== "Sheet Tab Name"));
+                                            }} 
+                                            placeholder="Select Sheet Tab..."
+                                            isError={formErrors.includes("Sheet Tab Name")}
+                                        />
+                                    </div>
+                                    <button type="button" onClick={handleLoadTabs} className="px-3 h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-all flex items-center justify-center shrink-0">
+                                        <span>↻ Load</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl">
+                                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsTcMappingAccordionOpen(!isTcMappingAccordionOpen)}
+                                        className="flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-indigo-700 transition-colors min-w-0"
+                                    >
+                                        <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+                                        <span className="truncate">In Progress / Failed TCs</span>
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                            {inProgressTcs.length}
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isTcMappingAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleLoadInProgressTcs}
+                                        disabled={isLoadingTcsMapping}
+                                        className="px-2.5 h-7 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded-lg transition-all disabled:opacity-50 shrink-0"
+                                    >
+                                        {isLoadingTcsMapping ? "Loading..." : "↻ Load"}
+                                    </button>
+                                </div>
+
+                                {isTcMappingAccordionOpen && (
+                                    <div className="p-3 border-t border-slate-200 flex flex-col gap-2.5">
+                                        {inProgressTcs.length === 0 ? (
+                                            <div className="p-3 text-center text-[11px] text-slate-400 italic bg-white rounded-lg border border-dashed border-slate-200">
+                                                Auto-runs on <strong>Generate</strong>, or click <strong>↻ Load</strong> to adjust manually.
                                             </div>
-                                            {statusPillList.map(s => {
-                                                const isChecked = !!checkedJiraPending[s];
+                                        ) : (
+                                            inProgressTcs.map((tc, idx) => {
+                                                const isFailed = tc.status.toLowerCase().includes('fail');
+                                                const fileOptions = driveFolderFiles.map(f => ({ value: f.id, label: f.name }));
+                                                const tabOptions = (driveFileTabsMap[tc.selectedFileId] || []).map(t => ({ value: t, label: t }));
                                                 return (
-                                                    <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                        <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                    <div key={tc.id} className="p-2.5 bg-white border border-slate-200 rounded-xl flex flex-col gap-2">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="text-xs font-bold text-slate-800 truncate" title={tc.name}>{tc.name}</span>
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                <span className="text-[10px] font-bold text-slate-500">{tc.remaining}</span>
+                                                                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isFailed ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                                    {tc.status}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <SearchableDropdown
+                                                                options={fileOptions}
+                                                                value={tc.selectedFileId}
+                                                                onChange={(val) => handleTcFileChange(idx, val)}
+                                                                placeholder="Select File..."
+                                                            />
+                                                            <SearchableDropdown
+                                                                options={tabOptions}
+                                                                value={tc.selectedTab}
+                                                                onChange={(val) => handleTcTabChange(idx, val)}
+                                                                placeholder={tc.selectedFileId ? "Select Tab..." : "File first..."}
+                                                            />
+                                                        </div>
                                                     </div>
                                                 );
-                                            })}
-                                        </div>
+                                            })
+                                        )}
                                     </div>
                                 )}
                             </div>
-                        )}
-                    </div>
-                </section>
-
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
-                    <h2 className="text-sm font-bold text-slate-800 tracking-wide flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
-                        <span>Environments & Links</span>
-                    </h2>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Game Version</label>
-                            <input
-                                ref={gameVersionRef}
-                                type="text"
-                                value={versionGame}
-                                onChange={e => {
-                                    setVersionGame(e.target.value);
-                                    setFormErrors(prev => prev.filter(err => err !== "Game Version"));
-                                }}
-                                placeholder="1.0.0"
-                                className={`h-10 px-3.5 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("Game Version") ? 'border-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                            />
                         </div>
+                    </section>
 
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Version Date</label>
-                            <input type="date" value={dateGame} onChange={e => setDateGame(e.target.value)} className="h-10 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-600" />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">App Version</label>
-                            <input
-                                ref={appVersionRef}
-                                type="text"
-                                value={versionApp}
-                                onChange={e => {
-                                    setVersionApp(e.target.value);
-                                    setFormErrors(prev => prev.filter(err => err !== "App Version"));
-                                }}
-                                placeholder="3.41.790"
-                                className={`h-10 px-3.5 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                            />
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                        <label className="text-xs font-semibold text-slate-600">Platforms</label>
-                        <div className="flex flex-wrap gap-2 pt-1">
-                            <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkWebapp ? 'bg-indigo-100 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Webapp</button>
-                            <button type="button" onClick={() => setChkApptek(!chkApptek)} className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkApptek ? 'bg-indigo-100 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>App</button>
-                            <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkPreprod ? 'bg-indigo-100 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Preprod</button>
-                            <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkCustomIframe ? 'bg-indigo-100 border-indigo-500 text-indigo-700' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Custom Iframe</button>
-                        </div>
-                    </div>
-
-                    {(chkWebapp || chkApptek) && (
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Webapp/App Link or ID</label>
-                            <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Internal server number (e.g. 8) or URL..." className="w-full h-10 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
-                        </div>
-                    )}
-
-                    {chkPreprod && (
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-semibold text-slate-600">Preprod Link</label>
-                            <textarea 
-                                value={linkPreprod} 
-                                onChange={e => setLinkPreprod(e.target.value)} 
-                                ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..." 
-                                rows="2" 
-                                className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
-                            />
-                        </div>
-                    )}
-
-                    {chkCustomIframe && (
-                        <div className="flex flex-col gap-1.5 pt-3 border-t border-slate-200 mt-1">
-                            <label className="text-xs font-semibold text-slate-600">Custom Iframes</label>
-                            <textarea 
-                                value={customIframesData} 
-                                onChange={e => setCustomIframesData(e.target.value)} 
-                                ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..." 
-                                rows="2" 
-                                className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
-                            />
-                        </div>
-                    )}
-
-                    <div className="flex flex-col gap-2 pt-3 border-t border-slate-200 mt-1">
-                        <div className="flex justify-between items-center">
-                            <label className="text-xs font-semibold text-slate-600">Custom Notes</label>
-                            <button type="button" onClick={handleAddNote} className="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
-                        </div>
-                        {customNotesData.map((noteText, idx) => (
-                            <div key={idx} className="flex gap-2 items-start">
-                                <textarea 
-                                    value={noteText} 
-                                    onChange={e => handleNoteChange(idx, e.target.value)} 
-                                    ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                    placeholder="Custom notes..." 
-                                    rows="2" 
-                                    className="flex-1 p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
-                                />
-                                <button type="button" onClick={() => handleNoteDelete(idx)} className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all mt-1">
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                </button>
+                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5">
+                        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+                            <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">2</span>
+                            <div>
+                                <h2 className="text-sm font-bold text-slate-900">Report & Environments</h2>
+                                <p className="text-[11px] text-slate-400 font-medium">Metadata, Versions, Links & Notes</p>
                             </div>
-                        ))}
-                    </div>
-                </section>
-
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
-                    <div className="flex justify-between items-center">
-                        <h2 className="text-sm font-bold text-slate-800 tracking-wide flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
-                            <span>Scope of Testing</span>
-                        </h2>
-                        <div className="flex gap-2 text-xs">
-                            <button type="button" onClick={() => toggleAllScopes(true)} className="text-indigo-600 hover:underline font-bold">Select All</button>
-                            <span className="text-slate-300">|</span>
-                            <button type="button" onClick={() => toggleAllScopes(false)} className="text-slate-500 hover:underline">Deselect All</button>
                         </div>
-                    </div>
 
-                    <div className="flex gap-2">
-                        <input type="text" value={newScopeInput} onChange={e => setNewScopeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddScope()} placeholder="Add custom scope..." className="flex-1 h-9 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
-                        <button type="button" onClick={handleAddScope} className="px-3 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 transition-all">+ Add</button>
-                    </div>
+                        <div className="flex flex-col gap-3.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Game ID - Game Name <span className="text-rose-500">*</span></label>
+                                    <input 
+                                        ref={reportNameRef}
+                                        type="text" 
+                                        value={customReportName} 
+                                        onChange={e => {
+                                            setCustomReportName(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "Report Name"));
+                                        }} 
+                                        placeholder="Id - Game Name" 
+                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`} 
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Report Date</label>
+                                    <input type="date" value={dateReport} onChange={e => setDateReport(e.target.value)} className="w-full h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                </div>
+                            </div>
 
-                    <div className="flex flex-wrap gap-2 max-h-[220px] overflow-y-auto pr-1">
-                        {scopesList.map(scope => {
-                            const isChecked = !!checkedScopesMap[scope];
-                            return (
-                                <div key={scope} className={`group flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}>
-                                    <span onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))} className="flex items-center gap-1.5">
-                                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                        <span>{scope}</span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
+                                    <input
+                                        ref={qcTeamRef}
+                                        type="text"
+                                        value={qcNames}
+                                        onChange={e => {
+                                            setQcNames(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "QC Team"));
+                                        }}
+                                        placeholder="Victor, Anna..."
+                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Testing Status</label>
+                                    <input type="text" value={testingStatus} onChange={e => setTestingStatus(e.target.value)} placeholder="In-testing..." className="w-full h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-3.5">
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
+                                    <input
+                                        ref={gameVersionRef}
+                                        type="text"
+                                        value={versionGame}
+                                        onChange={e => {
+                                            setVersionGame(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "Game Version"));
+                                        }}
+                                        placeholder="1.0.0"
+                                        className={`h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Game Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                    />
+                                </div>
+
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Version Date</label>
+                                    <input type="date" value={dateGame} onChange={e => setDateGame(e.target.value)} className="h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-semibold text-slate-700">Platforms & Links</label>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkWebapp ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Webapp</button>
+                                    <button type="button" onClick={() => setChkApptek(!chkApptek)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkApptek ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>App</button>
+                                    <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkPreprod ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Preprod</button>
+                                    <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkCustomIframe ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Custom Iframe</button>
+                                </div>
+                            </div>
+
+                            {(chkWebapp || chkApptek) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-semibold text-slate-700">App Version <span className="text-rose-500">*</span></label>
+                                        <input
+                                            ref={appVersionRef}
+                                            type="text"
+                                            value={versionApp}
+                                            onChange={e => {
+                                                setVersionApp(e.target.value);
+                                                setFormErrors(prev => prev.filter(err => err !== "App Version"));
+                                            }}
+                                            placeholder="3.41.790"
+                                            className={`h-[38px] px-3 bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                        />
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-semibold text-slate-700">Webapp / App Link or ID</label>
+                                        <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Server number (e.g. 8) or URL..." className="w-full h-[38px] px-3 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
+                                    </div>
+                                </div>
+                            )}
+
+                            {chkPreprod && (
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Preprod Link</label>
+                                    <textarea 
+                                        value={linkPreprod} 
+                                        onChange={e => setLinkPreprod(e.target.value)} 
+                                        ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
+                                        placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..." 
+                                        rows="2" 
+                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                    />
+                                </div>
+                            )}
+
+                            {chkCustomIframe && (
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-xs font-semibold text-slate-700">Custom Iframes</label>
+                                    <textarea 
+                                        value={customIframesData} 
+                                        onChange={e => setCustomIframesData(e.target.value)} 
+                                        ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
+                                        placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..." 
+                                        rows="2" 
+                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
+                            <div className="flex justify-between items-center">
+                                <label className="text-xs font-semibold text-slate-700">Custom Notes</label>
+                                <button type="button" onClick={handleAddNote} className="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
+                            </div>
+                            {customNotesData.length === 0 ? (
+                                <p className="text-[11px] text-slate-400 italic">No custom notes added.</p>
+                            ) : (
+                                customNotesData.map((noteText, idx) => (
+                                    <div key={idx} className="flex gap-2 items-start">
+                                        <textarea 
+                                            value={noteText} 
+                                            onChange={e => handleNoteChange(idx, e.target.value)} 
+                                            ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
+                                            placeholder="Custom notes..." 
+                                            rows="2" 
+                                            className="flex-1 p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                        />
+                                        <button type="button" onClick={() => handleNoteDelete(idx)} className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all mt-0.5">
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                        </button>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </section>
+
+                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">3</span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">Scope & Jira Filters</h2>
+                                    <p className="text-[11px] text-slate-400 font-medium">Testing Scope & Ticket Criteria</p>
+                                </div>
+                            </div>
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${selectedScopesCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-600'}`}>
+                                {selectedScopesCount} scopes
+                            </span>
+                        </div>
+
+                        <div className="flex flex-col gap-2.5">
+                            <div className="flex justify-between items-center">
+                                <label className="text-xs font-semibold text-slate-700">Scope of Testing <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-2 text-[11px]">
+                                    <button type="button" onClick={() => toggleAllScopes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                    <span className="text-slate-300">|</span>
+                                    <button type="button" onClick={() => toggleAllScopes(false)} className="text-slate-500 hover:underline">None</button>
+                                </div>
+                            </div>
+
+                            <div className="flex gap-2">
+                                <input type="text" value={newScopeInput} onChange={e => setNewScopeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddScope()} placeholder="Add custom scope..." className="flex-1 h-9 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                <button type="button" onClick={handleAddScope} className="px-3 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 transition-all shrink-0">+ Add</button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 max-h-[180px] overflow-y-auto pr-1">
+                                {scopesList.map(scope => {
+                                    const isChecked = !!checkedScopesMap[scope];
+                                    return (
+                                        <div key={scope} className={`group flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                                            <span onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))} className="flex items-center gap-1.5">
+                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                <span>{scope}</span>
+                                            </span>
+                                            {!DEFAULT_SCOPES.includes(scope) && (
+                                                <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 ml-0.5">✕</button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-100 flex flex-col gap-2.5">
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                    <span className="flex items-center gap-2">
+                                        <span>Jira Statuses</span>
+                                        {statusPillList.length > 0 && (
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                                {activeStatusCount}/{statusPillList.length}
+                                            </span>
+                                        )}
                                     </span>
-                                    {!DEFAULT_SCOPES.includes(scope) && (
-                                        <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 ml-1">✕</button>
+                                    <span className="text-slate-400 text-[10px]">{isAccordionOpen ? '▲' : '▼'}</span>
+                                </button>
+
+                                {isAccordionOpen && (
+                                    <div className="p-3 border-t border-slate-200 bg-slate-50">
+                                        {statusPillList.length === 0 ? (
+                                            <div className="p-3 text-center text-xs text-slate-400 italic">
+                                                Select a Studio and click <strong>↻ Sync</strong>.
+                                            </div>
+                                        ) : (
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                                <div className="flex flex-col gap-1.5">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Count</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
+                                                    </div>
+                                                    {statusPillList.map(s => { 
+                                                        const isChecked = !!checkedJiraB[s];
+                                                        return (
+                                                            <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <div className="flex flex-col gap-1.5">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Unverified</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', true)} className="text-amber-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
+                                                    </div>
+                                                    {statusPillList.map(s => {
+                                                        const isChecked = !!checkedJiraUnverified[s];
+                                                        return (
+                                                            <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <div className="flex flex-col gap-1.5">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Pending</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
+                                                    </div>
+                                                    {statusPillList.map(s => {
+                                                        const isChecked = !!checkedJiraPending[s];
+                                                        return (
+                                                            <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {jiraIssueTypesList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Worktypes</span>
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                                {activeIssueTypesCount}/{jiraIssueTypesList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+
+                                    {isIssueTypeAccordionOpen && (
+                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-2">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                                {jiraIssueTypesList.map(type => {
+                                                    const isChecked = !!checkedIssueTypesMap[type];
+                                                    return (
+                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            <span className="text-[10px] font-semibold">{type}</span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
-                            );
-                        })}
-                    </div>
-                    
-                    {jiraIssueTypesList.length > 0 && (
-                        <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden mt-1">
-                            <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                <span>Filter Types / Worktypes</span>
-                                <span className="text-slate-400">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
-                            </button>
+                            )}
 
-                            {isIssueTypeAccordionOpen && (
-                                <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                    <div className="flex justify-between items-center mb-2">
-                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Select Types to Include</span>
-                                        <div className="flex gap-1 text-[9px]">
-                                            <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                            <span className="text-slate-300">|</span>
-                                            <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto">
-                                        {jiraIssueTypesList.map(type => {
-                                            const isChecked = !!checkedIssueTypesMap[type];
-                                            return (
-                                                <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                    <span className="text-[10px] font-semibold">{type}</span>
+                            {jiraPrioritiesList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Priorities</span>
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                                {activePrioritiesCount}/{jiraPrioritiesList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+
+                                    {isPriorityAccordionOpen && (
+                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-2">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                                {jiraPrioritiesList.map(priority => {
+                                                    const isChecked = !!checkedPrioritiesMap[priority];
+                                                    return (
+                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            <span className="text-[10px] font-semibold">{priority}</span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {jiraTagsList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Tags [Type]</span>
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                                {activeTagsCount}/{filteredJiraTagsList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isTagAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+
+                                    {isTagAccordionOpen && (
+                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-2">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
+                                                </div>
+                                            </div>
+                                            {filteredJiraTagsList.length === 0 ? (
+                                                <div className="p-2 text-center text-[11px] text-slate-400 italic">
+                                                    No tags match the selected Statuses, Worktypes, and Priorities.
+                                                </div>
+                                            ) : (
+                                                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                                                    {filteredJiraTagsList.map(tag => {
+                                                        const isChecked = !!checkedJiraTagsMap[tag];
+                                                        return (
+                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                <span className="text-[10px] font-semibold">{tag}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
-                    )}
+                    </section>
+                </main>
+            </div>
 
-                    {jiraPrioritiesList.length > 0 && (
-                        <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden mt-1">
-                            <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                <span>Filter Priorities (Workspace)</span>
-                                <span className="text-slate-400">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
-                            </button>
-
-                            {isPriorityAccordionOpen && (
-                                <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                    <div className="flex justify-between items-center mb-2">
-                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Select Priorities to Include</span>
-                                        <div className="flex gap-1 text-[9px]">
-                                            <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                            <span className="text-slate-300">|</span>
-                                            <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto">
-                                        {jiraPrioritiesList.map(priority => {
-                                            const isChecked = !!checkedPrioritiesMap[priority];
-                                            return (
-                                                <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                    <span className="text-[10px] font-semibold">{priority}</span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {jiraTagsList.length > 0 && (
-                        <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden mt-1">
-                            <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                <span>Filter Tags [Type]</span>
-                                <span className="text-slate-400">{isTagAccordionOpen ? '▲' : '▼'}</span>
-                            </button>
-
-                            {isTagAccordionOpen && (
-                                <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                    <div className="flex justify-between items-center mb-2">
-                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Select Tags to Include</span>
-                                        <div className="flex gap-1 text-[9px]">
-                                            <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                            <span className="text-slate-300">|</span>
-                                            <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
-                                        {jiraTagsList.map(tag => {
-                                            const isChecked = !!checkedJiraTagsMap[tag];
-                                            return (
-                                                <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                    <span className="text-[10px] font-semibold">{tag}</span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </section>
-
-            </main>
-
-            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40">
-                <div className="bg-white/90 backdrop-blur-md border border-slate-200 text-slate-900 rounded-2xl p-2 shadow-2xl flex items-center justify-center gap-2">
+            <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40">
+                <div className="bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 rounded-2xl p-2 shadow-2xl flex items-center justify-center gap-2">
                     <button
                         type="button"
                         onClick={handleGenerate}
                         disabled={isGenerating}
-                        className="w-32 h-9 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="w-36 h-10 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                         {isGenerating ? (
                             <>
@@ -2428,7 +3178,7 @@ export default function App() {
                                 <span>Generating...</span>
                             </>
                         ) : (
-                            <span>Generate</span>
+                            <span>Generate Report</span>
                         )}
                     </button>
 
@@ -2436,7 +3186,7 @@ export default function App() {
                         type="button"
                         onClick={() => setIsPreviewOpen(true)}
                         disabled={!outputReport}
-                        className="w-32 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center whitespace-nowrap"
+                        className="w-28 h-10 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center whitespace-nowrap"
                     >
                         Preview
                     </button>
@@ -2445,7 +3195,7 @@ export default function App() {
                         type="button"
                         onClick={executeCopy}
                         disabled={!outputReport}
-                        className="w-32 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="w-28 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all disabled:opacity-40 disabled:bg-slate-200 disabled:text-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
@@ -2478,13 +3228,13 @@ export default function App() {
             {toasts.length > 0 && (
                 <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-3 w-full max-w-lg pointer-events-none">
                     {toasts.map(toast => (
-                        <div key={toast.id} className={`pointer-events-auto p-4 rounded-2xl shadow-xl border text-sm font-bold flex items-center justify-between gap-4 transition-all ${toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : (toast.type === 'loading' ? 'bg-indigo-50 border-indigo-200 text-indigo-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800')}`}>
-                            <div className="flex items-center gap-3">
-                                {toast.type === 'loading' && <svg className="animate-spin h-5 w-5 text-indigo-600" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>}
-                                <span className="text-base leading-relaxed">{toast.message}</span>
+                        <div key={toast.id} className={`pointer-events-auto p-3.5 rounded-2xl shadow-xl border text-xs font-bold flex items-center justify-between gap-4 transition-all ${toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : (toast.type === 'loading' ? 'bg-indigo-50 border-indigo-200 text-indigo-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800')}`}>
+                            <div className="flex items-center gap-2.5">
+                                {toast.type === 'loading' && <svg className="animate-spin h-4 w-4 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>}
+                                <span className="text-sm leading-snug">{toast.message}</span>
                             </div>
                             {toast.type !== 'loading' && (
-                                <button type="button" onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))} className="text-slate-400 hover:text-slate-700 w-8 h-8 flex items-center justify-center rounded-full hover:bg-black/5 transition-all">✕</button>
+                                <button type="button" onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))} className="text-slate-400 hover:text-slate-700 w-7 h-7 flex items-center justify-center rounded-full hover:bg-black/5 transition-all shrink-0">✕</button>
                             )}
                         </div>
                     ))}
