@@ -5,13 +5,24 @@ const GOOGLE_CLIENT_ID = "149310433677-4qv9hp52p00s4csq1eb1trj23nsiu945.apps.goo
 const ATLASSIAN_CLIENT_ID = "OULWq49W7enCX1cVWMFtRTlj2axvx0Ge";
 
 const DEFAULT_SCOPES = [
-    "Logic", "Logic UI", "Specific UI", "Interruption", "Sound",
-    "Tutorial/Trial", "Data", " Promotion", "Common Behaviour",
-    "Compatibility", "UAT", "Regression Test", "Check Feedback",
-    "Crosscheck", "Betfail", "Ban & Maintainance"
+    "Logic", "Logic UI", "UI", "Specific UI", "Data", "Promotion",
+    "Interruption", "Sound", "Tutorial/Trial", "Compatibility",
+    "OBF", "Performance", "Betfail", "Ban & Maintainance",
+    "Common Behaviour", "Betting History Auto Delete",
+    "UAT", "UAT/Happy case", "Symbol mapping", "Adhoc",
+    "Regression Test", "Check Feedback", "Crosscheck"
 ];
 
 const cleanStatusName = (s) => (s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+
+const normalizeReportTag = (tag) => {
+    const upper = (tag || 'OTHERS').trim().toUpperCase();
+    const compact = upper.replace(/\s+/g, '');
+    if (['DEMO', 'TRIAL', 'DEMO&TRIAL'].includes(compact)) {
+        return 'Demo&Trial';
+    }
+    return upper;
+};
 
 const formatColumnList = (cols) => {
     if (!cols || cols.length === 0) return '';
@@ -132,9 +143,18 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const filteredOptions = options.filter(opt =>
-        (opt.label || opt).toString().toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const filteredOptions = options
+        .filter(opt =>
+            (opt.label || opt).toString().toLowerCase().includes(searchTerm.toLowerCase())
+        )
+        .sort((a, b) => {
+            if (!isMulti || !Array.isArray(value)) return 0;
+            const valA = a.value !== undefined ? a.value : a;
+            const valB = b.value !== undefined ? b.value : b;
+            const aSelected = value.includes(valA) ? 1 : 0;
+            const bSelected = value.includes(valB) ? 1 : 0;
+            return bSelected - aSelected;
+        });
 
     const selectedItems = isMulti && Array.isArray(value)
         ? value.map(v => {
@@ -205,41 +225,6 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
                             autoFocus
                         />
                     </div>
-                    {isMulti && selectedItems.length > 0 && (
-                        <div className="p-2 border-b border-slate-200 bg-indigo-50/40 flex flex-col gap-1.5 max-h-28 overflow-y-auto shrink-0">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-bold text-indigo-700 uppercase">
-                                    Selected ({selectedItems.length})
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onChange([]);
-                                    }}
-                                    className="text-[10px] font-bold text-rose-500 hover:text-rose-700 hover:underline"
-                                >
-                                    Clear all
-                                </button>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                                {selectedItems.map(item => (
-                                    <span
-                                        key={item.value}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleSelect(item.value);
-                                        }}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-indigo-200 text-indigo-700 rounded-md text-[11px] font-semibold cursor-pointer hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 transition-colors max-w-full"
-                                        title={`Click to remove: ${item.label}`}
-                                    >
-                                        <span className="truncate">{item.label}</span>
-                                        <span className="text-[10px] shrink-0">✕</span>
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-                    )}
                     <div className="overflow-y-auto py-1">
                         {allowCustom && !isMulti && trimmedSearch && !exactMatchExists && (
                             <div
@@ -271,81 +256,6 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
                             )
                         )}
                     </div>
-                </div>
-            )}
-        </div>
-    );
-});
-
-const ComboboxInput = React.forwardRef(({ options, value, onChange, placeholder, isError }, ref) => {
-    const [isOpen, setIsOpen] = useState(false);
-    const wrapperRef = useRef(null);
-
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
-
-    const filteredOptions = options.filter(opt =>
-        (opt.label || opt).toString().toLowerCase().includes(String(value || '').toLowerCase())
-    );
-
-    return (
-        <div ref={wrapperRef} className="relative w-full">
-            <div className="relative flex items-center">
-                <input
-                    ref={ref}
-                    type="text"
-                    value={value}
-                    onChange={e => {
-                        onChange(e.target.value);
-                        if (options.length > 0) setIsOpen(true);
-                    }}
-                    onFocus={() => {
-                        if (options.length > 0) setIsOpen(true);
-                    }}
-                    placeholder={placeholder}
-                    className={`w-full h-[38px] pl-3 ${options.length > 0 ? 'pr-8' : 'pr-3'} bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
-                />
-                {options.length > 0 && (
-                    <button
-                        type="button"
-                        onClick={() => setIsOpen(!isOpen)}
-                        className="absolute right-2.5 text-slate-400 hover:text-slate-600 text-[10px] p-1"
-                        tabIndex={-1}
-                    >
-                        ▼
-                    </button>
-                )}
-            </div>
-            {isOpen && options.length > 0 && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-56 overflow-y-auto py-1">
-                    {filteredOptions.length > 0 ? filteredOptions.map((opt, i) => {
-                        const val = opt.value !== undefined ? opt.value : opt;
-                        const lbl = opt.label !== undefined ? opt.label : opt;
-                        const isSelected = String(value) === String(val);
-                        return (
-                            <div
-                                key={i}
-                                className={`px-3 py-2 text-xs font-medium hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0 truncate ${isSelected ? 'bg-indigo-50/60 text-indigo-700 font-semibold' : 'text-slate-700'}`}
-                                onClick={() => {
-                                    onChange(String(val));
-                                    setIsOpen(false);
-                                }}
-                            >
-                                {lbl}
-                            </div>
-                        );
-                    }) : (
-                        <div className="px-3 py-2.5 text-xs text-slate-400 text-center font-medium">
-                            Using custom Board ID: <strong className="text-slate-700">{value}</strong>
-                        </div>
-                    )}
                 </div>
             )}
         </div>
@@ -402,7 +312,7 @@ export default function App() {
     const [chkCustomIframe, setChkCustomIframe] = useState(false);
     const [linkShared, setLinkShared] = useState('');
     const [linkPreprod, setLinkPreprod] = useState('');
-    
+
     const [chkCustomNote, setChkCustomNote] = useState(false);
     const [customNotesData, setCustomNotesData] = useState([]);
     const [customIframesData, setCustomIframesData] = useState('');
@@ -415,7 +325,7 @@ export default function App() {
     const [checkedJiraB, setCheckedJiraB] = useState({});
     const [checkedJiraUnverified, setCheckedJiraUnverified] = useState({});
     const [checkedJiraPending, setCheckedJiraPending] = useState({});
-    
+
     const [jiraIssueTypesList, setJiraIssueTypesList] = useState([]);
     const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState({});
     const [isIssueTypeAccordionOpen, setIsIssueTypeAccordionOpen] = useState(false);
@@ -506,7 +416,7 @@ export default function App() {
 
     const refreshJiraToken = async () => {
         if (refreshPromise) return refreshPromise;
-        
+
         refreshPromise = (async () => {
             try {
                 const storedRefreshToken = localStorage.getItem('jira_refresh_token');
@@ -518,18 +428,18 @@ export default function App() {
                 });
                 const data = await res.json();
                 if (!res.ok || data.error) throw new Error(data.error || 'Failed to refresh token');
-                
+
                 setJiraToken(data.access_token);
                 setJiraRefreshToken(data.refresh_token);
                 localStorage.setItem('jira_access_token', data.access_token);
                 localStorage.setItem('jira_refresh_token', data.refresh_token);
-                
+
                 return data.access_token;
             } finally {
                 refreshPromise = null;
             }
         })();
-        
+
         return refreshPromise;
     };
 
@@ -572,18 +482,18 @@ export default function App() {
             setAvailableProjects([]);
         }
     }, [jiraCloudId, authTrigger]);
-    
+
     const registerIssueTypes = (newTypes) => {
         if (!newTypes || newTypes.length === 0) return;
         const formatted = Array.from(new Set(newTypes.map(t => t.trim()).filter(Boolean)));
-        
+
         setJiraIssueTypesList(prev => Array.from(new Set([...prev, ...formatted])).sort());
 
         setCheckedIssueTypesMap(prev => {
             const next = { ...prev };
             formatted.forEach(t => {
                 if (next[t] === undefined) {
-                    next[t] = ['Bug', 'Bug/Defect', 'Improvement', 'Question', 'Sub-task'].includes(t);
+                    next[t] = false;
                 }
             });
             return next;
@@ -593,13 +503,13 @@ export default function App() {
     const registerPriorities = (newPriorities) => {
         if (!newPriorities || newPriorities.length === 0) return;
         const formatted = Array.from(new Set(newPriorities.map(p => p.trim()).filter(Boolean)));
-        
+
         setJiraPrioritiesList(prev => Array.from(new Set([...prev, ...formatted])));
 
         setCheckedPrioritiesMap(prev => {
             const next = { ...prev };
             formatted.forEach(p => {
-                if (next[p] === undefined) next[p] = true;
+                if (next[p] === undefined) next[p] = false;
             });
             return next;
         });
@@ -607,7 +517,7 @@ export default function App() {
 
     const registerStatusesToFilters = (newStatuses) => {
         if (!newStatuses || newStatuses.length === 0) return;
-        
+
         const formattedNew = Array.from(new Set(newStatuses.map(cleanStatusName).filter(Boolean)));
 
         setJiraStatuses(prev => {
@@ -615,38 +525,17 @@ export default function App() {
             return Array.from(new Set([...existingClean, ...formattedNew]));
         });
 
-        setCheckedJiraB(prev => {
+        const initFalse = (prev) => {
             const next = { ...prev };
             formattedNew.forEach(s => {
-                if (next[s] === undefined) {
-                    const cleanS = s.replace(/[^A-Z0-9]/g, '');
-                    next[s] = ['TODO', 'INPROGRESS', 'FIXEDDONE', 'FIXDONE', 'RESOLVED', 'CLOSED'].includes(cleanS);
-                }
+                if (next[s] === undefined) next[s] = false;
             });
             return next;
-        });
+        };
 
-        setCheckedJiraUnverified(prev => {
-            const next = { ...prev };
-            formattedNew.forEach(s => {
-                if (next[s] === undefined) {
-                    const cleanS = s.replace(/[^A-Z0-9]/g, '');
-                    next[s] = ['DEPLOYED', 'INTESTING'].includes(cleanS);
-                }
-            });
-            return next;
-        });
-
-        setCheckedJiraPending(prev => {
-            const next = { ...prev };
-            formattedNew.forEach(s => {
-                if (next[s] === undefined) {
-                    const cleanS = s.replace(/[^A-Z0-9]/g, '');
-                    next[s] = ['PENDING', 'WAITFOR', 'WAITING'].some(p => cleanS.includes(p));
-                }
-            });
-            return next;
-        });
+        setCheckedJiraB(initFalse);
+        setCheckedJiraUnverified(initFalse);
+        setCheckedJiraPending(initFalse);
     };
 
     const registerTags = (newTags) => {
@@ -662,7 +551,7 @@ export default function App() {
         setCheckedJiraTagsMap(prev => {
             const next = { ...prev };
             formatted.forEach(t => {
-                if (next[t] === undefined) next[t] = true;
+                if (next[t] === undefined) next[t] = false;
             });
             return next;
         });
@@ -703,7 +592,7 @@ export default function App() {
                 const items = data.issues || data.values || [];
                 const metaList = extractIssueMetadata(items);
                 setScannedJiraIssues(metaList);
-                
+
                 const foundStatuses = items.map(iss => iss.fields?.status?.name).filter(Boolean);
                 if (foundStatuses.length > 0) {
                     registerStatusesToFilters(foundStatuses);
@@ -713,7 +602,7 @@ export default function App() {
                 if (foundPriorities.length > 0) {
                     registerPriorities(foundPriorities);
                 }
-                
+
                 const foundTypes = new Set();
                 items.forEach(iss => {
                     if (iss.fields?.issuetype?.name) foundTypes.add(iss.fields.issuetype.name);
@@ -784,14 +673,16 @@ export default function App() {
                 }));
                 setEpicTasksList(tasks);
 
-                const qcBugTasks = tasks.filter(t => t.summary.toLowerCase().includes('[qc] bugs list') || t.summary.toLowerCase().includes('bugs list'));
+                const qcBugTasks = tasks.filter(t => {
+                    const s = t.summary.toLowerCase();
+                    return s.includes('[qc] bug list') || s.includes('[qc] bugs list');
+                });
                 if (qcBugTasks.length > 0) {
                     const keys = qcBugTasks.map(t => t.value);
                     setSelectedTaskKey(keys);
                     syncSubTaskMetadata(keys);
-                } else if (tasks.length > 0) {
-                    setSelectedTaskKey([tasks[0].value]);
-                    syncSubTaskMetadata([tasks[0].value]);
+                } else {
+                    setSelectedTaskKey([]);
                 }
                 hideLoadingToast();
                 showToast("Loaded tasks for Epic successfully!", 'success');
@@ -830,9 +721,11 @@ export default function App() {
                 if (state.chkCustomIframe !== undefined) setChkCustomIframe(state.chkCustomIframe);
                 if (state.linkShared) setLinkShared(state.linkShared);
                 if (state.linkPreprod) setLinkPreprod(state.linkPreprod);
-                if (Array.isArray(state.scopesList)) setScopesList(state.scopesList);
+                if (Array.isArray(state.scopesList)) {
+                    setScopesList(Array.from(new Set([...DEFAULT_SCOPES, ...state.scopesList.map(s => s.trim()).filter(Boolean)])));
+                }
                 if (state.checkedScopes) setCheckedScopesMap(state.checkedScopes);
-                
+
                 if (Array.isArray(state.jiraIssueTypesList)) setJiraIssueTypesList(state.jiraIssueTypesList);
                 if (state.checkedIssueTypesMap) setCheckedIssueTypesMap(state.checkedIssueTypesMap);
 
@@ -847,6 +740,8 @@ export default function App() {
                 if (Array.isArray(state.jiraParents)) setJiraParents(state.jiraParents);
                 if (state.selectedParent) setSelectedParent(state.selectedParent);
                 if (Array.isArray(state.availableSheetTabs)) setAvailableSheetTabs(state.availableSheetTabs);
+                if (Array.isArray(state.epicOptions)) setEpicOptions(state.epicOptions);
+                if (Array.isArray(state.epicTasksList)) setEpicTasksList(state.epicTasksList);
                 if (state.selectedEpicKey) setSelectedEpicKey(Array.isArray(state.selectedEpicKey) ? state.selectedEpicKey : [state.selectedEpicKey].filter(Boolean));
                 if (state.selectedTaskKey) setSelectedTaskKey(Array.isArray(state.selectedTaskKey) ? state.selectedTaskKey : [state.selectedTaskKey].filter(Boolean));
                 if (state.selectedBoardId) setSelectedBoardId(state.selectedBoardId);
@@ -878,10 +773,10 @@ export default function App() {
                             'Accept': 'application/json'
                         }
                     });
-                    
+
                     if (!resourcesRes.ok) throw new Error('Failed to fetch accessible resources');
                     const resourcesData = await resourcesRes.json();
-                    
+
                     setWorkspaces(resourcesData);
                     localStorage.setItem('jira_workspaces', JSON.stringify(resourcesData));
 
@@ -894,9 +789,9 @@ export default function App() {
                     setJiraRefreshToken(data.refresh_token);
                     localStorage.setItem('jira_access_token', data.access_token);
                     localStorage.setItem('jira_refresh_token', data.refresh_token);
-                    
+
                     setAuthTrigger(prev => prev + 1);
-                    
+
                     window.history.replaceState({}, document.title, window.location.pathname);
                     hideLoadingToast();
                     showToast("Connected to Jira SSO successfully!", 'success');
@@ -913,14 +808,14 @@ export default function App() {
         const config = {
             sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp,
             qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
-            scopesList, checkedScopes: checkedScopesMap, 
+            scopesList, checkedScopes: checkedScopesMap,
             jiraIssueTypesList, checkedIssueTypesMap,
             jiraStatusesList: jiraStatuses, checkedJiraStatuses_B: checkedJiraB,
             checkedJiraStatuses_Unverified: checkedJiraUnverified, checkedJiraStatuses_Pending: checkedJiraPending,
             jiraParents, selectedParent,
             jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
-            selectedEpicKey, selectedTaskKey,
-            selectedBoardId 
+            epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
+            selectedBoardId
         };
         localStorage.setItem('last_session_state', JSON.stringify(config));
     }, [
@@ -929,7 +824,8 @@ export default function App() {
         scopesList, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraParents, selectedParent,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
-        selectedEpicKey, selectedTaskKey, selectedBoardId
+        epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
+        selectedBoardId
     ]);
 
     useEffect(() => {
@@ -989,22 +885,22 @@ export default function App() {
             let token = await getGoogleTokenAsync();
             const spreadsheetId = "1XF2bOLyXoVM3Py6qYBidSe1tcfOqMuuwg14wnLVf1lA";
             const sheetApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`;
-            
+
             let res = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
             if (res.status === 401) {
                 token = await getGoogleTokenAsync(true);
                 res = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
             }
             if (!res.ok) throw new Error(`Google Sheets API Error: ${res.statusText}`);
-            
+
             const data = await res.json();
             const tabs = data.sheets.map(s => s.properties.title);
             setAvailableSheetTabs(tabs);
-            
+
             if (tabs.length > 0 && sheetTabName.length === 0) {
                 setSheetTabName([tabs[0]]);
             }
-            
+
             hideLoadingToast();
             showToast("Loaded tabs successfully!", 'success');
         } catch (error) {
@@ -1034,16 +930,19 @@ export default function App() {
     };
 
     const fetchTcBreakdownFromTab = async (fileId, tabName, token) => {
-        if (!fileId || !tabName) return '';
+        if (!fileId || !tabName) return { text: '', warning: '' };
         try {
             const url = `https://sheets.googleapis.com/v4/spreadsheets/${fileId}/values/'${encodeURIComponent(tabName)}'`;
             const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
-            if (!res.ok) return '';
+            if (!res.ok) return { text: '', warning: '' };
             const data = await res.json();
             const rows = data.values || [];
 
             const passedParts = { passed: 0, na: 0, notTested: 0, warning: 0 };
-            const stats = { Passed: '', Failed: '', Blocked: '', 'In-completed': '' };
+            let failedVal = 0;
+            let blockedVal = 0;
+            let inCompletedVal = 0;
+            let totalScannedPct = 0;
 
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
@@ -1051,11 +950,13 @@ export default function App() {
                     const valCell = row[j] ? row[j].toString().trim() : '';
                     const labelCell = row[j - 2] ? row[j - 2].toString().trim().toLowerCase() : '';
 
-                    if (!valCell.includes('%')) continue;
+                    if (!valCell.includes('%') || !labelCell || labelCell.includes('total')) continue;
 
                     const cleanPct = valCell.replace('.00%', '%');
                     const numVal = parseFloat(cleanPct);
                     if (isNaN(numVal)) continue;
+
+                    totalScannedPct += numVal;
 
                     if (labelCell === 'passed') {
                         passedParts.passed = numVal;
@@ -1067,27 +968,43 @@ export default function App() {
                         passedParts.warning = numVal;
                     } else if (numVal !== 0) {
                         if (labelCell === 'failed') {
-                            stats.Failed = `${cleanPct} Failed`;
+                            failedVal = numVal;
                         } else if (labelCell === 'blocked') {
-                            stats.Blocked = `${cleanPct} Blocked`;
+                            blockedVal = numVal;
                         } else if (labelCell.includes('incomplete') || labelCell.includes('in-complete')) {
-                            stats['In-completed'] = `${cleanPct} In-completed`;
+                            inCompletedVal = numVal;
                         }
                     }
                 }
             }
 
+            const totalScannedRounded = Number(totalScannedPct.toFixed(2));
+            const warning = totalScannedRounded < 100
+                ? `Total scanned % in TC file is ${totalScannedRounded}% (less than 100%)`
+                : '';
+
             const totalPassed = Number((passedParts.passed + passedParts.na + passedParts.notTested + passedParts.warning).toFixed(2));
-            if (totalPassed > 0) {
-                stats.Passed = `${totalPassed}% Passed`;
+            const totalKnown = Number((totalPassed + failedVal + blockedVal + inCompletedVal).toFixed(2));
+
+            if (totalKnown > 0 && totalKnown < 100 && inCompletedVal === 0) {
+                inCompletedVal = Number((100 - totalKnown).toFixed(2));
             }
 
-            return ['Passed', 'Failed', 'Blocked', 'In-completed']
+            const stats = {
+                Passed: totalPassed > 0 ? `${totalPassed}% Passed` : '',
+                Failed: failedVal > 0 ? `${failedVal}% Failed` : '',
+                Blocked: blockedVal > 0 ? `${blockedVal}% Blocked` : '',
+                'In-completed': inCompletedVal > 0 ? `${inCompletedVal}% In-completed` : ''
+            };
+
+            const text = ['Passed', 'Failed', 'Blocked', 'In-completed']
                 .map(key => stats[key])
                 .filter(Boolean)
                 .join(', ');
+
+            return { text, warning };
         } catch {
-            return '';
+            return { text: '', warning: '' };
         }
     };
 
@@ -1200,12 +1117,13 @@ export default function App() {
                     const colG = row[6] ? row[6].toString().trim() : '';
 
                     if (colA && colB && colG) {
+                        const isAdhoc = colA.toLowerCase().replace(/[^a-z0-9]/g, '') === 'adhoc';
                         const colGLower = colG.toLowerCase();
                         const colGNormalized = colGLower.replace(/\s+/g, '');
                         const isFailed = colGLower.includes('fail');
                         const isInProgress = colGNormalized.includes('inprogress');
 
-                        if (isFailed || isInProgress) {
+                        if ((isFailed || isInProgress) && !isAdhoc) {
                             if (colE && !colE.includes('%') && !isNaN(colE)) colE = ((parseFloat(colE) * 100).toFixed(2) + '%').replace('.00%', '%');
                             else if (!colE) colE = '0%';
                             else colE = colE.replace('.00%', '%');
@@ -1283,9 +1201,9 @@ export default function App() {
         try {
             const driveApiUrl = `https://www.googleapis.com/drive/v3/files/${folderId}?fields=name&supportsAllDrives=true`;
             const res = await fetch(driveApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
-            
+
             if (!res.ok) return { id: null, accessible: false, status: res.status };
-            
+
             const data = await res.json();
             const folderName = data.name || '';
             const gameIdMatch = folderName.match(/(\d{4})/);
@@ -1374,7 +1292,7 @@ export default function App() {
                 let currentToken = null;
                 const keysStr = keys.map(k => `"${k}"`).join(',');
                 const tagJql = `project in (${keysStr}) ORDER BY created DESC`;
-                
+
                 while (jHasMore) {
                     const payload = {
                         jql: tagJql,
@@ -1382,20 +1300,20 @@ export default function App() {
                         fields: ["summary", "status", "priority", "issuetype"]
                     };
                     if (currentToken) payload.nextPageToken = currentToken;
-                    
+
                     const tRes = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                         body: JSON.stringify(payload)
                     });
-                    
+
                     if (tRes.ok) {
                         const d = await tRes.json();
                         const items = d.issues || d.values || [];
                         const meta = extractIssueMetadata(items);
                         collectedMeta.push(...meta);
                         meta.forEach(m => tagSet.add(m.tag));
-                        
+
                         if (d.nextPageToken && items.length > 0) currentToken = d.nextPageToken;
                         else jHasMore = false;
                     } else {
@@ -1574,7 +1492,7 @@ export default function App() {
         const selectedScopes = scopesList.filter(scope => checkedScopesMap[scope] === undefined ? false : checkedScopesMap[scope]);
         const sharedInputValue = linkShared.trim();
         const preprodInputValue = linkPreprod.trim();
-        
+
         const boardIdInput = String(selectedBoardId).trim();
         const customReportNameInput = customReportName.trim();
 
@@ -1591,7 +1509,7 @@ export default function App() {
         if (activeTabMode === 'hierarchy' && (!selectedTaskKey || selectedTaskKey.length === 0)) {
             errors.push("Target Task / [QC] Bugs List");
         }
-	
+
         setFormErrors(errors);
 
         if (errors.length > 0) {
@@ -1638,7 +1556,7 @@ export default function App() {
                 const spreadsheetIdMatch = urlInput.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
                 if (!spreadsheetIdMatch) throw new Error("Invalid spreadsheet URL.");
                 const spreadsheetId = spreadsheetIdMatch[1];
-                
+
                 for (const tabName of sheetTabNameInput) {
                     const sheetApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${encodeURIComponent(tabName)}'`;
                     let sheetRes = await fetch(sheetApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -1653,7 +1571,7 @@ export default function App() {
                     }
                     const sheetData = await sheetRes.json();
                     const rows = sheetData.values || [];
-                    
+
                     if (!autoTestcaseLink) {
                         const a1ApiUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?ranges='${encodeURIComponent(tabName)}'!A1&fields=sheets.data.rowData.values(hyperlink,formattedValue,textFormatRuns,chipRuns)`;
                         const a1Res = await fetch(a1ApiUrl, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -1712,6 +1630,7 @@ export default function App() {
                             const colH = row[7] ? row[7].toString().trim() : '';
 
                             if (colA && colB && colG) {
+                                const isAdhoc = colA.toLowerCase().replace(/[^a-z0-9]/g, '') === 'adhoc';
                                 let statusKey = colG.toUpperCase();
                                 if (statusKey === 'REMAINING') statusKey = 'REMAINS';
 
@@ -1731,7 +1650,7 @@ export default function App() {
                                 else if (!colE) colE = '0%';
                                 else colE = colE.replace('.00%', '%');
 
-                                if (isStatusFailed || isStatusInProgress) {
+                                if ((isStatusFailed || isStatusInProgress) && !isAdhoc) {
                                     detectedInProgressTcs.push({
                                         id: `${tabName}_${i}`,
                                         name: colA,
@@ -1742,10 +1661,10 @@ export default function App() {
                                     });
                                 }
 
-                                if (statusKey === 'REMAINS' && colE !== '100%') {
+                                if (!isAdhoc && statusKey === 'REMAINS' && colE !== '100%') {
                                     sheetValidationErrors.push(`- [${colA}]: Is in REMAINS but % Remaining = ${colE} (Must be 100%)`);
                                 }
-                                if (statusKey === 'DONE' && colE !== '0%') {
+                                if (!isAdhoc && statusKey === 'DONE' && colE !== '0%') {
                                     sheetValidationErrors.push(`- [${colA}]: Is in DONE but % Remaining = ${colE} (Must be 0%)`);
                                 }
 
@@ -1753,7 +1672,9 @@ export default function App() {
                                 let displayRemaining = colE;
 
                                 if (statusKey === 'IN PROGRESS') {
-                                    if (isStatusFailed) {
+                                    if (isAdhoc && isStatusFailed) {
+                                        displayRemaining = 'Failed';
+                                    } else if (isStatusFailed) {
                                         if (!hasRemainingPercent) continue;
                                         displayRemaining = `${colE} Failed`;
                                     } else if (isStatusInProgress && hasRemainingPercent) {
@@ -1774,7 +1695,7 @@ export default function App() {
                                 rawSheetItems.push({
                                     name: colA,
                                     statusKey: statusKey,
-                                    displayValue: disp, 
+                                    displayValue: disp,
                                     rowOriginalIndex: rawSheetItems.length
                                 });
                             }
@@ -1797,6 +1718,7 @@ export default function App() {
                     showToast('Auto-matching & reading detailed % from TC sheets...', 'loading');
                     const { resolved: activeMappings } = await resolveTcMappings(detectedInProgressTcs, autoTestcaseLink, token);
                     const breakdownCache = {};
+                    const tcPercentageWarnings = [];
                     let hasUnmatched = false;
 
                     for (const item of rawSheetItems) {
@@ -1811,12 +1733,20 @@ export default function App() {
                             if (breakdownCache[cacheKey] === undefined) {
                                 breakdownCache[cacheKey] = await fetchTcBreakdownFromTab(mappedTc.selectedFileId, mappedTc.selectedTab, token);
                             }
-                            if (breakdownCache[cacheKey]) {
-                                item.displayValue = breakdownCache[cacheKey];
+                            const result = breakdownCache[cacheKey];
+                            if (result.text) {
+                                item.displayValue = result.text;
+                            }
+                            if (result.warning) {
+                                tcPercentageWarnings.push(`- [${item.name}]: ${result.warning}`);
                             }
                         } else if (mappedTc) {
                             hasUnmatched = true;
                         }
+                    }
+
+                    if (tcPercentageWarnings.length > 0) {
+                        alert(`WARNING - IN PROGRESS TCs (TOTAL % LESS THAN 100%):\n\n${tcPercentageWarnings.join('\n')}`);
                     }
 
                     if (hasUnmatched) {
@@ -2004,7 +1934,8 @@ export default function App() {
                     ['DONE', 'IN PROGRESS', 'REMAINS'].forEach(statusKey => {
                         let groupPercent = statusKey === 'DONE' ? doneHeaderPercent : (statusKey === 'IN PROGRESS' ? inProgressHeaderPercent : remainingHeaderPercent);
                         if (groupPercent !== '0.00%' && groupPercent !== '0%' && groupPercent !== '0.0%' && parseFloat(groupPercent) !== 0) {
-                            finalReport += `- ${statusKey}: ${groupPercent}\n`;
+                            const displayLabel = statusKey === 'DONE' ? 'PASSED' : statusKey;
+                            finalReport += `- ${displayLabel}: ${groupPercent}\n`;
                             let linesForSection = globalMergedLines
                                 .filter(l => l.statusKey === statusKey)
                                 .sort((a, b) => a.rowOriginalIndex - b.rowOriginalIndex);
@@ -2045,15 +1976,15 @@ export default function App() {
                         const pData = await pRes.json();
                         if (pData && pData.name && projectKeysInput.length === 1) targetName = pData.name;
                         if (pData && pData.key) realKey = pData.key;
-                        if (pData && pData.style) projectStyle = pData.style; 
+                        if (pData && pData.style) projectStyle = pData.style;
                     }
                 } catch (e) { }
 
                 const activeTypes = jiraIssueTypesList.filter(t => checkedIssueTypesMap[t]);
-                let typeClause = activeTypes.length > 0 
+                let typeClause = activeTypes.length > 0
                     ? `issuetype in (${activeTypes.map(t => `"${t}"`).join(',')})`
                     : `issuetype in (Bug, "Bug/Defect", Improvement, Question, Sub-task)`;
-                
+
                 let finalJql = "";
 
                 if (activeTabMode === 'hierarchy') {
@@ -2076,10 +2007,10 @@ export default function App() {
                 let currentToken = null;
 
                 while (jHasMore) {
-                    const payload = { 
-                        jql: finalJql, 
-                        maxResults: 100, 
-                        fields: ["summary", "status", "issuetype", "priority"] 
+                    const payload = {
+                        jql: finalJql,
+                        maxResults: 100,
+                        fields: ["summary", "status", "issuetype", "priority"]
                     };
                     if (currentToken) payload.nextPageToken = currentToken;
 
@@ -2098,7 +2029,7 @@ export default function App() {
                     const d = await res.json();
                     const items = d.issues || d.values || [];
                     items.forEach(iss => { if (iss && iss.key) issueMap.set(iss.key, iss); });
-                    
+
                     if (d.nextPageToken && items.length > 0) currentToken = d.nextPageToken;
                     else jHasMore = false;
                 }
@@ -2116,7 +2047,7 @@ export default function App() {
                     finalBoardId = await fetchBoardIdByProject(jiraCloudId, realKey, fetchWithJiraAuth);
                 }
 
-                autoJiraLink = finalBoardId 
+                autoJiraLink = finalBoardId
                     ? `${baseUrl}${pathPrefix}/${realKey}/boards/${finalBoardId}`
                     : `${baseUrl}${pathPrefix}/${realKey}/boards`;
 
@@ -2125,12 +2056,13 @@ export default function App() {
                 let buildStatusCount = 0;
                 let issueTypeCounts = {};
                 let issueTypePriorityMap = {};
-                
+                let hasOthersBug = false;
+
                 jiraIssues.forEach(issue => {
                     let statusName = cleanStatusName(issue.fields.status?.name);
                     if (checkedJiraUnverified[statusName]) { unverifiedCount++; unverifiedStatusesFound.add(statusName); }
                     if (checkedJiraPending[statusName]) { pendingCount++; pendingStatusesFound.add(statusName); }
-                    
+
                     let issueTypeNameRaw = (issue.fields.issuetype && issue.fields.issuetype.name) ? issue.fields.issuetype.name.trim() : 'Unknown';
                     let issueTypeName = issueTypeNameRaw.toUpperCase();
 
@@ -2139,7 +2071,7 @@ export default function App() {
                     }
 
                     totalBoardTickets++;
-                    
+
                     let isValidStatus = false;
                     if (jiraStatuses.length > 0) {
                         if (checkedJiraB[statusName]) isValidStatus = true;
@@ -2154,7 +2086,7 @@ export default function App() {
                         const tag = bracketMatch ? bracketMatch[1].trim().toUpperCase() : 'OTHERS';
 
                         if (jiraTagsList.length > 0 && !checkedJiraTagsMap[tag]) {
-                            return; 
+                            return;
                         }
 
                         let pName = (issue.fields.priority && issue.fields.priority.name) ? issue.fields.priority.name.trim() : 'Unknown';
@@ -2168,7 +2100,13 @@ export default function App() {
 
                         let isBugLike = issueTypeName.includes('BUG') || issueTypeName.includes('DEFECT') || issueTypeName === 'SUB-TASK';
                         let groupKey = isBugLike ? 'BUG' : issueTypeName;
-                        
+
+                        if (tag === 'OTHERS') {
+                            hasOthersBug = true;
+                        }
+
+                        const reportTag = groupKey === 'BUG' ? normalizeReportTag(tag) : tag;
+
                         if (!issueTypeCounts[groupKey]) issueTypeCounts[groupKey] = 0;
                         issueTypeCounts[groupKey]++;
 
@@ -2177,17 +2115,17 @@ export default function App() {
                         issueTypePriorityMap[groupKey][pName]++;
 
                         if (!typeContainers[groupKey]) typeContainers[groupKey] = {};
-                        if (!typeContainers[groupKey][tag]) typeContainers[groupKey][tag] = {};
-                        if (!typeContainers[groupKey][tag][pName]) typeContainers[groupKey][tag][pName] = [];
-                        typeContainers[groupKey][tag][pName].push({ key: issue.key, summary: summary.replace(/\[.*?\]/g, '').trim() });
+                        if (!typeContainers[groupKey][reportTag]) typeContainers[groupKey][reportTag] = {};
+                        if (!typeContainers[groupKey][reportTag][pName]) typeContainers[groupKey][reportTag][pName] = [];
+                        typeContainers[groupKey][reportTag][pName].push({ key: issue.key, summary: summary.replace(/\[.*?\]/g, '').trim() });
                     }
                 });
-                
+
                 const effectivePrioritiesOrder = jiraPrioritiesList.length > 0 ? jiraPrioritiesList : Object.keys(issueTypePriorityMap['BUG'] || {});
 
                 let buildStatusParts = [];
                 const sortedTypes = Object.keys(issueTypeCounts).sort();
-                
+
                 sortedTypes.forEach(tKey => {
                     const displayName = tKey.charAt(0) + tKey.slice(1).toLowerCase();
                     if (tKey === 'BUG') {
@@ -2202,7 +2140,7 @@ export default function App() {
                         buildStatusParts.push(`${displayName}: ${issueTypeCounts[tKey]}`);
                     }
                 });
-                
+
                 let buildNoun = buildStatusCount === 1 ? 'ticket' : 'tickets';
                 let totalNoun = totalBoardTickets === 1 ? 'ticket' : 'tickets';
                 let calculatedTicketStr = `${buildStatusCount} ${buildNoun}` + (buildStatusParts.length > 0 ? " (" + buildStatusParts.join(', ') + ")" : "");
@@ -2210,6 +2148,15 @@ export default function App() {
                 let scopeText = selectedScopes.join(', ') || 'Logic UI, Interruption, Promotion, Sound, UI, Tutorial/Trial, Compatibility';
                 let summarySection = `\`\`\`\n——————————————————\nA. [SUMMARY]\n- Scope of testing: ${scopeText}.\n- Testing Status: ${testingStatus || 'In-testing'}\n- Build status: ${calculatedTicketStr} / Total: ${totalBoardTickets} ${totalNoun}\n`;
                 finalReport = summarySection + finalReport;
+
+                if (hasOthersBug && !/^\s*\+\s*Adhoc:\s*Failed/im.test(finalReport)) {
+                    if (finalReport.includes('- IN PROGRESS:')) {
+                        finalReport = finalReport.replace(/(- IN PROGRESS:[^\n]*\n)/, '$1  + Adhoc: Failed\n');
+                    } else {
+                        finalReport += `- IN PROGRESS:\n  + Adhoc: Failed\n`;
+                    }
+                }
+
                 const romanize = (num) => {
                     const lookup = { M: 1000, CM: 900, d: 500, CD: 400, C: 100, XC: 90, L: 50, XL: 40, X: 10, IX: 9, V: 5, IV: 4, I: 1 };
                     let roman = '';
@@ -2219,7 +2166,7 @@ export default function App() {
                 let jiraBody = '';
                 let sectionIndex = 1;
                 const typeKeys = Object.keys(typeContainers).sort();
-                
+
                 typeKeys.forEach(typeKey => {
                     if (typeKey === 'BUG') {
                         const tags = Object.keys(typeContainers['BUG']);
@@ -2236,7 +2183,7 @@ export default function App() {
                                     if (typeContainers['BUG'][tag][priority]) {
                                         const tickets = typeContainers['BUG'][tag][priority];
                                         jiraBody += `- ${priority}: ${tickets.length}\n`;
-                                        
+
                                         const isHighPriority = priority.toLowerCase().includes('high');
                                         if (buildStatusCount <= 5 || isHighPriority) {
                                             tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
@@ -2245,8 +2192,8 @@ export default function App() {
                                 };
 
                                 effectivePrioritiesOrder.forEach(printPriority);
-                                for (const pr in typeContainers['BUG'][tag]) { 
-                                    if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr); 
+                                for (const pr in typeContainers['BUG'][tag]) {
+                                    if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr);
                                 }
                                 jiraBody += "——————————————————\n";
                                 sectionIndex++;
@@ -2254,8 +2201,8 @@ export default function App() {
                         }
                     } else {
                         let hasTickets = false;
-                        const priorityMapForType = {}; 
-                        
+                        const priorityMapForType = {};
+
                         for (const tag in typeContainers[typeKey]) {
                             for (const priority in typeContainers[typeKey][tag]) {
                                 const tix = typeContainers[typeKey][tag][priority];
@@ -2272,7 +2219,7 @@ export default function App() {
                                 if (priorityMapForType[priority]) {
                                     const tickets = priorityMapForType[priority];
                                     jiraBody += `- ${priority}: ${tickets.length}\n`;
-                                    
+
                                     const isHighPriority = priority.toLowerCase().includes('high');
                                     if (buildStatusCount <= 5 || isHighPriority) {
                                         tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
@@ -2281,15 +2228,15 @@ export default function App() {
                             };
 
                             effectivePrioritiesOrder.forEach(printPriority);
-                            for (const pr in priorityMapForType) { 
-                                if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr); 
+                            for (const pr in priorityMapForType) {
+                                if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr);
                             }
                             jiraBody += "——————————————————\n";
                             sectionIndex++;
                         }
                     }
                 });
-                
+
                 if (jiraBody.trim().length > 0) jiraReportSegment = "B. [TICKETS]\n" + jiraBody;
             } catch (error) {
                 hideLoadingToast();
@@ -2320,7 +2267,7 @@ export default function App() {
             if (chkWebapp) envParts.push("Webapp");
             if (chkApptek) envParts.push("App");
             customHeader += `Env: ${envParts.join('/')} - Internal Staging\n`;
-            
+
             let linksCollected = [];
             const validIframes = chkCustomIframe ? customIframesData.split('\n').map(l => l.trim()).filter(l => l !== "") : [];
             if (validIframes.length > 0) {
@@ -2384,10 +2331,10 @@ export default function App() {
             }
             customHeader += "Jira: " + autoJiraLink + "\n";
             customHeader += "Test case: " + (autoTestcaseLink || "No link found in cell A1") + "\n";
-            
+
             let hasJiraSection = jiraReportSegment.trim().length > 0;
             let notesSegment = hasJiraSection ? "C. [NOTES]\n" : "B. [NOTES]\n";
-            
+
             if (customNotesData.some(n => n.trim() !== "")) {
                 customNotesData.forEach(block => {
                     if (block.trim()) {
@@ -2416,7 +2363,7 @@ export default function App() {
                 notesSegment += `- There ${pendingCount === 1 ? 'is' : 'are'} ${pendingCount} pending ${pendingCount === 1 ? 'ticket' : 'tickets'} in the ${colStr} ${arr.length === 1 ? 'column' : 'columns'}\n`;
             }
             notesSegment += `- QC: ${qcNamesInput || 'Victor, Anna, Khanh, Hien, ChinSu, Thea, Atomic'}\n\`\`\`\nQC sends the report today!`;
-            
+
             let finalOutputString = customHeader + finalReport + "——————————————————\n";
             if (hasJiraSection) {
                 finalOutputString += jiraReportSegment.replace(/(?:——————————————————\n)$/, "") + "——————————————————\n";
@@ -2484,8 +2431,8 @@ export default function App() {
                                 <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
                                     <svg className="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
                                 </div>
-                                <select 
-                                    value={jiraCloudId || ''} 
+                                <select
+                                    value={jiraCloudId || ''}
                                     onChange={e => {
                                         const newCloudId = e.target.value;
                                         setJiraCloudId(newCloudId);
@@ -2558,25 +2505,25 @@ export default function App() {
                                 <label className="text-xs font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2">
                                     <div className="flex-1 min-w-0">
-                                        <SearchableDropdown 
-    ref={projectKeyRef}
-    options={availableProjects} 
-    value={sheetName} 
-    onChange={val => {
-        if (val !== sheetName) {
-            setSelectedEpicKey([]);
-            setEpicOptions([]);
-            setSelectedTaskKey([]);
-            setEpicTasksList([]);
-            setSelectedParent('All');
-            setJiraParents([]);
-        }
-        setSheetName(val);
-        setFormErrors(prev => prev.filter(err => err !== "Project Key"));
-    }} 
-    placeholder="Select Project Key (e.g. STR)..."
-    isError={formErrors.includes("Project Key")}
-/>
+                                        <SearchableDropdown
+                                            ref={projectKeyRef}
+                                            options={availableProjects}
+                                            value={sheetName}
+                                            onChange={val => {
+                                                if (val !== sheetName) {
+                                                    setSelectedEpicKey([]);
+                                                    setEpicOptions([]);
+                                                    setSelectedTaskKey([]);
+                                                    setEpicTasksList([]);
+                                                    setSelectedParent('All');
+                                                    setJiraParents([]);
+                                                }
+                                                setSheetName(val);
+                                                setFormErrors(prev => prev.filter(err => err !== "Project Key"));
+                                            }}
+                                            placeholder="Select Project Key (e.g. STR)..."
+                                            isError={formErrors.includes("Project Key")}
+                                        />
                                     </div>
                                     <button type="button" onClick={handleLoadStatuses} className="px-3 h-[38px] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-1 shrink-0">
                                         <span>↻ Sync</span>
@@ -2585,19 +2532,40 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-col gap-1.5">
-    <label className="text-xs font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
-    <ComboboxInput
-        ref={boardIdRef}
-        options={boardOptions}
-        value={selectedBoardId}
-        onChange={val => {
-            setSelectedBoardId(val);
-            setFormErrors(prev => prev.filter(err => err !== "Board ID"));
-        }}
-        placeholder="Type or select Board ID..."
-        isError={formErrors.includes("Board ID")}
-    />
-</div>
+                                <label className="text-xs font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-2">
+                                    <input
+                                        ref={boardIdRef}
+                                        type="text"
+                                        value={selectedBoardId}
+                                        onChange={e => {
+                                            setSelectedBoardId(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+                                        }}
+                                        placeholder="Type Board ID..."
+                                        className={`flex-1 min-w-0 h-[38px] px-3 bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
+                                    />
+                                    {boardOptions.length > 0 && (
+                                        <select
+                                            value={boardOptions.some(b => b.value === String(selectedBoardId)) ? String(selectedBoardId) : ''}
+                                            onChange={e => {
+                                                if (e.target.value) {
+                                                    setSelectedBoardId(e.target.value);
+                                                    setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+                                                }
+                                            }}
+                                            className="w-1/2 h-[38px] px-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600 cursor-pointer"
+                                        >
+                                            <option value="">Select Board...</option>
+                                            {boardOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {opt.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </div>
+                            </div>
 
                             {activeTabMode === 'hierarchy' ? (
                                 <div className="flex flex-col gap-3 p-3.5 bg-indigo-50/50 rounded-xl border border-indigo-100">
@@ -2628,7 +2596,7 @@ export default function App() {
                                                 setSelectedTaskKey(val);
                                                 syncSubTaskMetadata(val);
                                             }}
-                                            placeholder={isLoadingTasks ? "Loading tasks..." : "Select Task (Default [QC] Bugs List)..."}
+                                            placeholder={isLoadingTasks ? "Loading tasks..." : "Select Task (Default [QC] Bug List)..."}
                                             isError={formErrors.includes("Target Task / [QC] Bugs List")}
                                         />
                                     </div>
@@ -2649,15 +2617,15 @@ export default function App() {
                                 <label className="text-xs font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2">
                                     <div className="flex-1 min-w-0">
-                                        <SearchableDropdown 
+                                        <SearchableDropdown
                                             isMulti={true}
                                             ref={sheetTabNameRef}
-                                            options={availableSheetTabs.map(t => ({ value: t, label: t }))} 
-                                            value={sheetTabName} 
+                                            options={availableSheetTabs.map(t => ({ value: t, label: t }))}
+                                            value={sheetTabName}
                                             onChange={val => {
                                                 setSheetTabName(val);
                                                 setFormErrors(prev => prev.filter(err => err !== "Sheet Tab Name"));
-                                            }} 
+                                            }}
                                             placeholder="Select Sheet Tab..."
                                             isError={formErrors.includes("Sheet Tab Name")}
                                         />
@@ -2751,16 +2719,16 @@ export default function App() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div className="flex flex-col gap-1.5">
                                     <label className="text-xs font-semibold text-slate-700">Game ID - Game Name <span className="text-rose-500">*</span></label>
-                                    <input 
+                                    <input
                                         ref={reportNameRef}
-                                        type="text" 
-                                        value={customReportName} 
+                                        type="text"
+                                        value={customReportName}
                                         onChange={e => {
                                             setCustomReportName(e.target.value);
                                             setFormErrors(prev => prev.filter(err => err !== "Report Name"));
-                                        }} 
-                                        placeholder="Id - Game Name" 
-                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`} 
+                                        }}
+                                        placeholder="Id - Game Name"
+                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                     />
                                 </div>
                                 <div className="flex flex-col gap-1.5">
@@ -2850,13 +2818,13 @@ export default function App() {
                             {chkPreprod && (
                                 <div className="flex flex-col gap-1.5">
                                     <label className="text-xs font-semibold text-slate-700">Preprod Link</label>
-                                    <textarea 
-                                        value={linkPreprod} 
-                                        onChange={e => setLinkPreprod(e.target.value)} 
+                                    <textarea
+                                        value={linkPreprod}
+                                        onChange={e => setLinkPreprod(e.target.value)}
                                         ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                        placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..." 
-                                        rows="2" 
-                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                        placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..."
+                                        rows="2"
+                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                     />
                                 </div>
                             )}
@@ -2864,13 +2832,13 @@ export default function App() {
                             {chkCustomIframe && (
                                 <div className="flex flex-col gap-1.5">
                                     <label className="text-xs font-semibold text-slate-700">Custom Iframes</label>
-                                    <textarea 
-                                        value={customIframesData} 
-                                        onChange={e => setCustomIframesData(e.target.value)} 
+                                    <textarea
+                                        value={customIframesData}
+                                        onChange={e => setCustomIframesData(e.target.value)}
                                         ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                        placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..." 
-                                        rows="2" 
-                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                        placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..."
+                                        rows="2"
+                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                     />
                                 </div>
                             )}
@@ -2886,13 +2854,13 @@ export default function App() {
                             ) : (
                                 customNotesData.map((noteText, idx) => (
                                     <div key={idx} className="flex gap-2 items-start">
-                                        <textarea 
-                                            value={noteText} 
-                                            onChange={e => handleNoteChange(idx, e.target.value)} 
+                                        <textarea
+                                            value={noteText}
+                                            onChange={e => handleNoteChange(idx, e.target.value)}
                                             ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                            placeholder="Custom notes..." 
-                                            rows="2" 
-                                            className="flex-1 p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none" 
+                                            placeholder="Custom notes..."
+                                            rows="2"
+                                            className="flex-1 p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                         />
                                         <button type="button" onClick={() => handleNoteDelete(idx)} className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all mt-0.5">
                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
@@ -2981,7 +2949,7 @@ export default function App() {
                                                             <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
                                                         </div>
                                                     </div>
-                                                    {statusPillList.map(s => { 
+                                                    {statusPillList.map(s => {
                                                         const isChecked = !!checkedJiraB[s];
                                                         return (
                                                             <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
