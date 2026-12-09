@@ -1629,6 +1629,7 @@ export default function App() {
                             const fetchedBoards = bData.values.map(b => ({ id: b.id, name: b.name }));
                             setAvailableBoards(fetchedBoards);
                             setSelectedBoardId(String(fetchedBoards[0].id));
+                            setCustomReportName(prev => (!isAuto || !prev.trim() ? fetchedBoards[0].name : prev));
                         } else {
                             setAvailableBoards([]);
                         }
@@ -2928,8 +2929,15 @@ export default function App() {
                                         type="text"
                                         value={selectedBoardId}
                                         onChange={e => {
-                                            setSelectedBoardId(e.target.value);
-                                            setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+                                            const val = e.target.value;
+                                            setSelectedBoardId(val);
+                                            const matchedBoard = availableBoards.find(b => String(b.id) === val.trim());
+                                            if (matchedBoard?.name) {
+                                                setCustomReportName(matchedBoard.name);
+                                                setFormErrors(prev => prev.filter(err => err !== "Board ID" && err !== "Report Name"));
+                                            } else {
+                                                setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+                                            }
                                         }}
                                         placeholder="Board ID..."
                                         className={`w-28 shrink-0 h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
@@ -2941,7 +2949,11 @@ export default function App() {
                                             onChange={val => {
                                                 if (val) {
                                                     setSelectedBoardId(val);
-                                                    setFormErrors(prev => prev.filter(err => err !== "Board ID"));
+                                                    const matchedBoard = availableBoards.find(b => String(b.id) === String(val));
+                                                    if (matchedBoard?.name) {
+                                                        setCustomReportName(matchedBoard.name);
+                                                    }
+                                                    setFormErrors(prev => prev.filter(err => err !== "Board ID" && err !== "Report Name"));
                                                 }
                                             }}
                                             placeholder={boardOptions.length > 0 ? "Select Board..." : "Select Board (Sync Studio)..."}
@@ -3067,27 +3079,27 @@ export default function App() {
                                                             </div>
                                                         </div>
                                                         <div className="grid grid-cols-3 gap-1.5 items-start">
-    <div className="col-span-2 flex flex-col gap-0.5 min-w-0">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">TC File</span>
-        <SearchableDropdown
-            options={fileOptions}
-            value={tc.selectedFileId}
-            onChange={(val) => handleTcFileChange(idx, val)}
-            placeholder="Select File..."
-            wrapText={true}
-        />
-    </div>
-    <div className="col-span-1 flex flex-col gap-0.5 min-w-0">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Sheet Tab</span>
-        <SearchableDropdown
-            options={tabOptions}
-            value={tc.selectedTab}
-            onChange={(val) => handleTcTabChange(idx, val)}
-            placeholder={tc.selectedFileId ? "Tab..." : "File first..."}
-            wrapText={true}
-        />
-    </div>
-</div>
+                                                            <div className="col-span-2 flex flex-col gap-0.5 min-w-0">
+                                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">TC File</span>
+                                                                <SearchableDropdown
+                                                                    options={fileOptions}
+                                                                    value={tc.selectedFileId}
+                                                                    onChange={(val) => handleTcFileChange(idx, val)}
+                                                                    placeholder="Select File..."
+                                                                    wrapText={true}
+                                                                />
+                                                            </div>
+                                                            <div className="col-span-1 flex flex-col gap-0.5 min-w-0">
+                                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Sheet Tab</span>
+                                                                <SearchableDropdown
+                                                                    options={tabOptions}
+                                                                    value={tc.selectedTab}
+                                                                    onChange={(val) => handleTcTabChange(idx, val)}
+                                                                    placeholder={tc.selectedFileId ? "Tab..." : "File first..."}
+                                                                    wrapText={true}
+                                                                />
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 );
                                             })
