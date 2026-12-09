@@ -13,6 +13,8 @@ const DEFAULT_SCOPES = [
     "Regression Test", "Check Feedback", "Crosscheck"
 ];
 
+const sortScopes = (list) => [...list].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
 const cleanStatusName = (s) => (s || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
 const normalizeReportTag = (tag) => {
@@ -39,77 +41,279 @@ const extractDomain = (url) => {
     }
 };
 
+const TC_STOP_WORDS = new Set([
+    'tc', 'tcs', 'testcase', 'testcases', 'test', 'case', 'cases',
+    'checklist', 'sheet', 'file', 'copy', 'of', 'on', 'the', 'and',
+    'for', 'in', 'to', 'with', 'game', 'qc', 'qa'
+]);
+
+const TC_SYNONYMS = {
+    cb: ['common', 'behaviour', 'behavior'],
+    behaviour: ['behavior'],
+    behavior: ['behaviour'],
+    comp: ['compatibility'],
+    compat: ['compatibility'],
+    interrupt: ['interruption'],
+    promo: ['promotion'],
+    audio: ['sound'],
+    sound: ['audio'],
+    perf: ['performance'],
+    maint: ['maintenance', 'maintainance'],
+    maintenance: ['maintainance'],
+    maintainance: ['maintenance'],
+    demo: ['trial', 'tutorial'],
+    trial: ['demo', 'tutorial'],
+    tutorial: ['demo', 'trial'],
+    happy: ['uat']
+};
+
+const PLATFORM_GROUPS = [
+    ['webapp', 'iframe', 'app'],
+    ['ios', 'android', 'pc'],
+    ['safari', 'chrome']
+];
+
+const PLATFORM_KEYWORDS = new Set(['webapp', 'iframe', 'app', 'ios', 'android', 'pc', 'safari', 'chrome']);
+
+const normalizeTcPhrase = (str) => (str || '').toLowerCase().replace(/\bspecific\s+ui\b/g, 'ui');
+
 const tokenizeText = (str) => {
-    return (str || '')
-        .toLowerCase()
+    return normalizeTcPhrase(str)
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()
         .split(/\s+/)
         .filter(Boolean);
 };
 
+const extractCoreTokens = (str) => {
+    return tokenizeText(str).filter(t => !TC_STOP_WORDS.has(t) && !/^\d{4,}$/.test(t));
+};
+
+const expandTokens = (tokens) => {
+    const set = new Set(tokens);
+    tokens.forEach(t => {
+        if (TC_SYNONYMS[t]) {
+            TC_SYNONYMS[t].forEach(syn => set.add(syn));
+        }
+    });
+    return set;
+};
+
 const isChangelogTab = (tabName) => {
     return (tabName || '').toLowerCase().replace(/\s+/g, '').includes('changelog');
 };
 
-const findBestFileMatch = (tcName, files) => {
-    if (!tcName || !files || files.length === 0) return '';
-    const tcLower = tcName.toLowerCase();
-    const tcTokens = tokenizeText(tcName);
-    let bestFileId = '';
-    let bestScore = 0;
+const extractTcProfile = (str) => {
+    const normalized = normalizeTcPhrase(str);
+    const compact = normalized.replace(/[^a-z0-9]/g, '');
+    const tokens = tokenizeText(str);
+    const tokenSet = new Set(tokens);
+    const hasToken = (t) => tokenSet.has(t);
 
-    files.forEach(file => {
-        const fileLower = file.name.toLowerCase();
-        const fileTokens = tokenizeText(file.name);
-        let score = 0;
+    const categories = new Set();
 
-        if (tcLower.includes(fileLower) || fileLower.includes(tcLower)) {
-            score += 10;
-        }
-        fileTokens.forEach(ft => {
-            if (tcTokens.includes(ft)) score += 3;
-            else if (tcLower.includes(ft) && ft.length >= 2) score += 1;
-        });
+    if (compact.includes('commonbehaviour') || compact.includes('commonbehavior') || hasToken('cb')) {
+        categories.add('common_behaviour');
+    }
+    if (compact.includes('compatibility') || hasToken('compat') || hasToken('comp')) {
+        categories.add('compatibility');
+    }
+    if (compact.includes('interruption') || hasToken('interrupt')) {
+        categories.add('interruption');
+    }
+    if (hasToken('uat') || compact.includes('happycase') || hasToken('happy')) {
+        categories.add('uat');
+    }
 
-        if (score > bestScore) {
-            bestScore = score;
-            bestFileId = file.id;
+    const isLogicUi = compact.includes('logicui') || (hasToken('logic') && hasToken('ui'));
+    if (isLogicUi) {
+        categories.add('logic_ui');
+    } else {
+        if (hasToken('logic')) categories.add('logic');
+        if (hasToken('ui')) categories.add('ui');
+    }
+
+    if (hasToken('sound') || hasToken('audio')) categories.add('sound');
+    if (hasToken('promotion') || hasToken('promo')) categories.add('promotion');
+    if (hasToken('performance') || hasToken('perf')) categories.add('performance');
+    if (compact.includes('betfail') || (hasToken('bet') && hasToken('fail'))) categories.add('betfail');
+    if (hasToken('tutorial') || hasToken('trial') || hasToken('demo')) categories.add('tutorial_trial');
+    if (hasToken('obf')) categories.add('obf');
+    if (compact.includes('symbolmapping') || hasToken('symbol')) categories.add('symbol_mapping');
+    if (hasToken('ban') || hasToken('maintainance') || hasToken('maintenance') || hasToken('maint')) categories.add('ban_maintenance');
+    if (compact.includes('bettinghistory') || compact.includes('autodelete')) categories.add('betting_history');
+    if (hasToken('data')) categories.add('data');
+    if (hasToken('regression')) categories.add('regression');
+    if (hasToken('feedback')) categories.add('feedback');
+    if (hasToken('crosscheck')) categories.add('crosscheck');
+
+    const hasWebapp = hasToken('webapp') || compact.includes('webapp') || (hasToken('web') && hasToken('app'));
+    const hasApp = hasToken('app') && !hasWebapp;
+    const hasIframe = hasToken('iframe');
+
+    const hasIos = hasToken('ios');
+    const hasAndroid = hasToken('android');
+    const hasPc = hasToken('pc');
+
+    const hasSafari = hasToken('safari');
+    const hasChrome = hasToken('chrome');
+
+    const hasPlatform = hasWebapp || hasApp || hasIframe || hasIos || hasAndroid || hasPc || hasSafari || hasChrome;
+
+    return {
+        categories,
+        hasWebapp,
+        hasApp,
+        hasIframe,
+        hasIos,
+        hasAndroid,
+        hasPc,
+        hasSafari,
+        hasChrome,
+        hasPlatform
+    };
+};
+
+const scoreProfilePair = (tcName, candidateText) => {
+    const tc = extractTcProfile(tcName);
+    const cand = extractTcProfile(candidateText);
+    let bonus = 0;
+
+    if (tc.categories.size > 0 && cand.categories.size > 0) {
+        const hasCatMatch = Array.from(tc.categories).some(c => cand.categories.has(c));
+        if (hasCatMatch) bonus += 25;
+        else bonus -= 50;
+    }
+
+    if (tc.hasWebapp) {
+        if (cand.hasWebapp) bonus += 15;
+        else if (cand.hasApp || cand.hasIframe) bonus -= 30;
+    } else if (tc.hasApp) {
+        if (cand.hasApp) bonus += 15;
+        else if (cand.hasWebapp || cand.hasIframe) bonus -= 30;
+    } else if (tc.hasIframe) {
+        if (cand.hasIframe) bonus += 15;
+        else if (cand.hasWebapp || cand.hasApp) bonus -= 30;
+    }
+
+    if (tc.hasIos) {
+        if (cand.hasIos) bonus += 15;
+        else if (cand.hasAndroid || cand.hasPc) bonus -= 30;
+    } else if (tc.hasAndroid) {
+        if (cand.hasAndroid) bonus += 15;
+        else if (cand.hasIos || cand.hasPc) bonus -= 30;
+    } else if (tc.hasPc) {
+        if (cand.hasPc) bonus += 15;
+        else if (cand.hasIos || cand.hasAndroid) bonus -= 30;
+    }
+
+    if (tc.hasSafari) {
+        if (cand.hasSafari) bonus += 15;
+        else if (cand.hasChrome) bonus -= 30;
+    } else if (tc.hasChrome) {
+        if (cand.hasChrome) bonus += 15;
+        else if (cand.hasSafari) bonus -= 30;
+    }
+
+    return bonus;
+};
+
+const hasPhraseBoundaryMatch = (haystack, needle) => {
+    if (!haystack || !needle) return false;
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(haystack);
+};
+
+const scoreTextMatch = (tcName, candidateName) => {
+    if (!tcName || !candidateName) return 0;
+    const tcLower = normalizeTcPhrase(tcName).trim();
+    const candLower = normalizeTcPhrase(candidateName).trim();
+    const tcCore = extractCoreTokens(tcName);
+    const candCore = extractCoreTokens(candidateName);
+    if (tcCore.length === 0 || candCore.length === 0) return 0;
+
+    const tcExpanded = expandTokens(tcCore);
+    const candExpanded = expandTokens(candCore);
+
+    let score = 0;
+
+    if (tcLower === candLower) score += 25;
+    else if (hasPhraseBoundaryMatch(candLower, tcLower) || hasPhraseBoundaryMatch(tcLower, candLower)) score += 12;
+
+    let matchedCount = 0;
+    tcCore.forEach(t => {
+        if (candExpanded.has(t)) {
+            score += 5;
+            matchedCount++;
+        } else if (
+            t.length >= 4 &&
+            !PLATFORM_KEYWORDS.has(t) &&
+            candCore.some(c => !PLATFORM_KEYWORDS.has(c) && (c.includes(t) || t.includes(c)))
+        ) {
+            score += 2;
+            matchedCount++;
         }
     });
 
-    return bestFileId;
+    const extraCandTokens = candCore.filter(c => !tcExpanded.has(c));
+    score -= Math.min(extraCandTokens.length * 0.15, 2);
+
+    PLATFORM_GROUPS.forEach(group => {
+        const tcPlats = group.filter(p => tcCore.includes(p));
+        const candPlats = group.filter(p => candCore.includes(p));
+        if (tcPlats.length > 0 && candPlats.length > 0) {
+            const hasOverlap = tcPlats.some(p => candPlats.includes(p));
+            if (hasOverlap) score += 4;
+            else score -= 12;
+        }
+    });
+
+    if (matchedCount === tcCore.length && tcCore.length > 0) {
+        score += 6;
+    }
+
+    score += scoreProfilePair(tcName, candidateName);
+
+    return score;
 };
 
-const findBestTabMatch = (tcName, tabs) => {
+const rankFileMatches = (tcName, files) => {
+    if (!tcName || !files || files.length === 0) return [];
+    return files
+        .map(file => ({
+            file,
+            score: scoreTextMatch(tcName, file.name)
+        }))
+        .sort((a, b) => b.score - a.score);
+};
+
+const findBestFileMatch = (tcName, files) => {
+    const ranked = rankFileMatches(tcName, files);
+    if (ranked.length === 0 || ranked[0].score <= 0) return '';
+    return ranked[0].file.id;
+};
+
+const findBestTabMatch = (tcName, tabs, fileName = '') => {
     if (!tabs || tabs.length === 0) return '';
     const nonChangelogTabs = tabs.filter(t => !isChangelogTab(t));
     if (nonChangelogTabs.length === 0) return tabs[0];
+    if (nonChangelogTabs.length === 1) return nonChangelogTabs[0];
 
-    const tcLower = tcName.toLowerCase();
-    const tcTokens = tokenizeText(tcName);
     let bestTab = '';
     let bestScore = 0;
 
     for (let i = 0; i < nonChangelogTabs.length; i++) {
         const tab = nonChangelogTabs[i];
-        const tabTokens = tokenizeText(tab);
-        let score = 0;
-
-        tabTokens.forEach(tt => {
-            if (tcTokens.includes(tt)) score += 3;
-            else if (tcLower.includes(tt) && tt.length >= 2) score += 1;
-        });
-
-        if (score > bestScore) {
-            bestScore = score;
+        const tabScore = scoreTextMatch(tcName, tab);
+        const pairBonus = fileName ? scoreProfilePair(tcName, `${fileName} ${tab}`) : 0;
+        const totalScore = tabScore + pairBonus * 0.5;
+        if (totalScore > bestScore) {
+            bestScore = totalScore;
             bestTab = tab;
         }
     }
 
-    if (bestTab) return bestTab;
-    if (tabs.length >= 2 && !isChangelogTab(tabs[1])) return tabs[1];
-    return nonChangelogTabs[1] || nonChangelogTabs[0];
+    return bestTab;
 };
 
 const getSavedTcMappings = () => {
@@ -128,7 +332,7 @@ const saveTcMappingToCache = (projectKey, tcName, fileId, tabName) => {
     localStorage.setItem('tc_mapping_cache', JSON.stringify(cache));
 };
 
-const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeholder, isError, isMulti = false, allowCustom = false }, ref) => {
+const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeholder, isError, isMulti = false, allowCustom = false, wrapText = false }, ref) => {
     const [isOpen, setIsOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const wrapperRef = useRef(null);
@@ -201,18 +405,19 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
             <div
                 ref={ref}
                 tabIndex={0}
-                className={`min-h-[38px] px-3 py-2 bg-white border rounded-xl text-xs font-medium flex items-center justify-between cursor-pointer transition-all ${hasValue ? 'text-slate-900 font-semibold' : 'text-slate-400'} ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none'}`}
+                title={String(displayLabel)}
+                className={`min-h-[32px] px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-all ${hasValue ? 'text-slate-900 font-semibold' : 'text-slate-400'} ${isError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none'}`}
                 onClick={() => { setIsOpen(!isOpen); setSearchTerm(''); }}
             >
-                <span className="truncate">{displayLabel}</span>
-                <span className="text-slate-400 ml-2 text-[10px] shrink-0">▼</span>
+                <span className={wrapText ? 'whitespace-normal break-words leading-snug text-left' : 'truncate'}>{displayLabel}</span>
+                <span className="text-slate-400 text-[10px] shrink-0">▼</span>
             </div>
             {isOpen && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 flex flex-col overflow-hidden">
-                    <div className="p-2 border-b border-slate-100 bg-slate-50">
+                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-64 flex flex-col overflow-hidden">
+                    <div className="p-1.5 border-b border-slate-100 bg-slate-50">
                         <input
                             type="text"
-                            className="w-full p-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
                             placeholder={allowCustom ? "Search or type custom value..." : "Search..."}
                             value={searchTerm}
                             onChange={e => setSearchTerm(e.target.value)}
@@ -228,7 +433,7 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
                     <div className="overflow-y-auto py-1">
                         {allowCustom && !isMulti && trimmedSearch && !exactMatchExists && (
                             <div
-                                className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/50 hover:bg-indigo-100 cursor-pointer transition-colors border-b border-slate-100 flex items-center gap-2"
+                                className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50/50 hover:bg-indigo-100 cursor-pointer transition-colors border-b border-slate-100 flex items-center gap-2"
                                 onClick={() => handleSelect(trimmedSearch)}
                             >
                                 <span className="truncate">Use &quot;{trimmedSearch}&quot;</span>
@@ -241,18 +446,19 @@ const SearchableDropdown = React.forwardRef(({ options, value, onChange, placeho
                             return (
                                 <div
                                     key={i}
-                                    className={`px-3 py-2 text-xs font-medium hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0 flex items-center gap-2 ${isSelected ? 'bg-indigo-50/60 text-indigo-700 font-semibold' : 'text-slate-700'}`}
+                                    title={String(lbl)}
+                                    className={`px-3 py-1.5 text-xs font-medium hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer transition-colors border-b border-slate-50 last:border-0 flex items-center gap-2 ${isSelected ? 'bg-indigo-50/60 text-indigo-700 font-semibold' : 'text-slate-700'}`}
                                     onClick={() => handleSelect(val)}
                                 >
                                     {isMulti && (
-                                        <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                                        <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0" />
                                     )}
-                                    <span className="truncate">{lbl}</span>
+                                    <span className={wrapText ? 'whitespace-normal break-words leading-snug' : 'truncate'}>{lbl}</span>
                                 </div>
                             );
                         }) : (
                             !(allowCustom && !isMulti && trimmedSearch) && (
-                                <div className="px-3 py-3 text-xs text-slate-400 text-center font-medium">No results found</div>
+                                <div className="px-3 py-2.5 text-xs text-slate-400 text-center font-medium">No results found</div>
                             )
                         )}
                     </div>
@@ -293,6 +499,7 @@ export default function App() {
     const [googleToken, setGoogleToken] = useState(() => localStorage.getItem('google_access_token') || null);
 
     const [authTrigger, setAuthTrigger] = useState(0);
+    const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
 
     const [sheetName, setSheetName] = useState('');
     const [sheetTabName, setSheetTabName] = useState([]);
@@ -317,7 +524,7 @@ export default function App() {
     const [customNotesData, setCustomNotesData] = useState([]);
     const [customIframesData, setCustomIframesData] = useState('');
 
-    const [scopesList, setScopesList] = useState([...DEFAULT_SCOPES]);
+    const [scopesList, setScopesList] = useState(() => sortScopes(DEFAULT_SCOPES));
     const [checkedScopesMap, setCheckedScopesMap] = useState({});
     const [newScopeInput, setNewScopeInput] = useState('');
 
@@ -372,8 +579,82 @@ export default function App() {
     const sheetTabNameRef = useRef(null);
     const boardIdRef = useRef(null);
     const reportNameRef = useRef(null);
+    const workspaceDropdownRef = useRef(null);
 
     const syncTimeoutRef = useRef(null);
+    const isGeneratingRef = useRef(false);
+
+    useEffect(() => {
+        const handleClickOutsideWorkspace = (event) => {
+            if (workspaceDropdownRef.current && !workspaceDropdownRef.current.contains(event.target)) {
+                setIsWorkspaceOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutsideWorkspace);
+        return () => document.removeEventListener('mousedown', handleClickOutsideWorkspace);
+    }, []);
+
+    useEffect(() => {
+        isGeneratingRef.current = isGenerating;
+    }, [isGenerating]);
+
+    useEffect(() => {
+        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+            return;
+        }
+
+        const extractScriptSignature = (htmlText) => {
+            const matches = htmlText.match(/<script[^>]+src="([^"]+)"/g) || [];
+            return matches.sort().join('|');
+        };
+
+        let currentSignature = null;
+
+        const fetchSignature = async () => {
+            try {
+                const res = await fetch(`${window.location.pathname}?_v=${Date.now()}`, {
+                    cache: 'no-store',
+                    headers: { 'Cache-Control': 'no-cache' }
+                });
+                if (!res.ok) return null;
+                const html = await res.text();
+                return extractScriptSignature(html) || null;
+            } catch {
+                return null;
+            }
+        };
+
+        fetchSignature().then((sig) => {
+            if (sig) currentSignature = sig;
+        });
+
+        const handleVisibilityChange = async () => {
+            if (document.visibilityState !== 'visible') return;
+            if (isGeneratingRef.current) return;
+            if (new URLSearchParams(window.location.search).get('code')) return;
+
+            const latestSignature = await fetchSignature();
+            if (!latestSignature) return;
+
+            if (!currentSignature) {
+                currentSignature = latestSignature;
+                return;
+            }
+
+            if (latestSignature !== currentSignature) {
+                const lastReloadedSig = sessionStorage.getItem('last_reloaded_sig');
+                if (lastReloadedSig !== latestSignature) {
+                    sessionStorage.setItem('last_reloaded_sig', latestSignature);
+                    window.location.reload();
+                }
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+    }, []);
 
     const showToast = (message, type) => {
         const id = Date.now() + Math.random();
@@ -397,6 +678,7 @@ export default function App() {
         setJiraRefreshToken(null);
         setJiraCloudId(null);
         setAvailableProjects([]);
+        setAvailableBoards([]);
         setJiraParents([]);
         setEpicOptions([]);
         setEpicTasksList([]);
@@ -411,6 +693,7 @@ export default function App() {
         setJiraTagsList([]);
         setCheckedJiraTagsMap({});
         setScannedJiraIssues([]);
+        setIsWorkspaceOpen(false);
         showToast("Disconnected Jira.", 'success');
     };
 
@@ -722,7 +1005,7 @@ export default function App() {
                 if (state.linkShared) setLinkShared(state.linkShared);
                 if (state.linkPreprod) setLinkPreprod(state.linkPreprod);
                 if (Array.isArray(state.scopesList)) {
-                    setScopesList(Array.from(new Set([...DEFAULT_SCOPES, ...state.scopesList.map(s => s.trim()).filter(Boolean)])));
+                    setScopesList(sortScopes(Array.from(new Set([...DEFAULT_SCOPES, ...state.scopesList.map(s => s.trim()).filter(Boolean)]))));
                 }
                 if (state.checkedScopes) setCheckedScopesMap(state.checkedScopes);
 
@@ -777,12 +1060,34 @@ export default function App() {
                     if (!resourcesRes.ok) throw new Error('Failed to fetch accessible resources');
                     const resourcesData = await resourcesRes.json();
 
+                    let prevWorkspaces = [];
+                    try {
+                        prevWorkspaces = JSON.parse(localStorage.getItem('jira_workspaces') || '[]');
+                    } catch { }
+                    const prevIds = new Set(prevWorkspaces.map(w => w.id));
+                    const lastCloudId = localStorage.getItem('last_jira_cloud_id');
+
                     setWorkspaces(resourcesData);
                     localStorage.setItem('jira_workspaces', JSON.stringify(resourcesData));
 
                     if (resourcesData.length > 0) {
-                        setJiraCloudId(resourcesData[0].id);
-                        localStorage.setItem('jira_cloud_id', resourcesData[0].id);
+                        let chosenWorkspace = null;
+                        if (resourcesData.length === 1) {
+                            chosenWorkspace = resourcesData[0];
+                        } else {
+                            const newlyAdded = resourcesData.find(w => !prevIds.has(w.id));
+                            if (newlyAdded) {
+                                chosenWorkspace = newlyAdded;
+                            } else if (lastCloudId && resourcesData.some(w => w.id === lastCloudId)) {
+                                chosenWorkspace = resourcesData.find(w => w.id === lastCloudId);
+                            } else {
+                                const withBoardScope = resourcesData.find(w => Array.isArray(w.scopes) && w.scopes.includes('read:board-scope:jira-software'));
+                                chosenWorkspace = withBoardScope || resourcesData[0];
+                            }
+                        }
+                        setJiraCloudId(chosenWorkspace.id);
+                        localStorage.setItem('jira_cloud_id', chosenWorkspace.id);
+                        localStorage.setItem('last_jira_cloud_id', chosenWorkspace.id);
                     }
 
                     setJiraToken(data.access_token);
@@ -845,7 +1150,7 @@ export default function App() {
 
     const initiateJiraSSO = () => {
         const redirectUri = encodeURIComponent(window.location.origin + window.location.pathname);
-        const scope = encodeURIComponent("read:jira-work read:jira-user read:jira-software offline_access");
+        const scope = encodeURIComponent("read:jira-work read:jira-user read:project:jira read:board-scope:jira-software offline_access");
         const authUrl = `https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id=${ATLASSIAN_CLIENT_ID}&scope=${scope}&redirect_uri=${redirectUri}&response_type=code&prompt=consent`;
         window.location.href = authUrl;
     };
@@ -1020,28 +1325,47 @@ export default function App() {
         const tabsCache = { ...(existingTabsMap || driveFileTabsMap) };
         const fileIdsToLoadTabs = new Set();
 
-        let resolved = tcsList.map(tc => {
+        const pendingDeepSearch = [];
+
+        let resolved = tcsList.map((tc, index) => {
             const existingInState = inProgressTcs.find(
                 item => item.name.trim().toLowerCase() === tc.name.trim().toLowerCase() && item.selectedFileId
             );
             const cacheKey = `${projectKeyUpper}___${tc.name.trim().toLowerCase()}`;
             const cached = savedCache[cacheKey];
 
-            let matchedFileId = '';
-            let preferredTab = '';
-
             if (existingInState && files.some(f => f.id === existingInState.selectedFileId)) {
-                matchedFileId = existingInState.selectedFileId;
-                preferredTab = existingInState.selectedTab || '';
-            } else if (cached && cached.fileId && files.some(f => f.id === cached.fileId)) {
-                matchedFileId = cached.fileId;
-                preferredTab = cached.tabName || '';
-            } else {
-                matchedFileId = findBestFileMatch(tc.name, files);
+                fileIdsToLoadTabs.add(existingInState.selectedFileId);
+                return { ...tc, selectedFileId: existingInState.selectedFileId, _preferredTab: existingInState.selectedTab || '' };
+            }
+            if (cached && cached.fileId && files.some(f => f.id === cached.fileId)) {
+                fileIdsToLoadTabs.add(cached.fileId);
+                return { ...tc, selectedFileId: cached.fileId, _preferredTab: cached.tabName || '' };
             }
 
-            if (matchedFileId) fileIdsToLoadTabs.add(matchedFileId);
-            return { ...tc, selectedFileId: matchedFileId, _preferredTab: preferredTab };
+            const ranked = rankFileMatches(tc.name, files);
+            const top1 = ranked[0];
+            const top2 = ranked[1];
+            const tcProfile = extractTcProfile(tc.name);
+            const isHighConfidence =
+                !tcProfile.hasPlatform &&
+                top1 &&
+                top1.score >= 30 &&
+                (!top2 || top1.score - top2.score >= 15);
+
+            if (isHighConfidence) {
+                fileIdsToLoadTabs.add(top1.file.id);
+                return { ...tc, selectedFileId: top1.file.id, _preferredTab: '' };
+            }
+
+            const candidateFiles = files.length <= 12
+                ? files
+                : ranked.slice(0, 6).map(r => r.file);
+
+            candidateFiles.forEach(f => fileIdsToLoadTabs.add(f.id));
+            pendingDeepSearch.push({ index, tcName: tc.name, ranked, candidateFiles });
+
+            return { ...tc, selectedFileId: top1 && top1.score > 0 ? top1.file.id : '', _preferredTab: '' };
         });
 
         for (const fileId of fileIdsToLoadTabs) {
@@ -1051,13 +1375,51 @@ export default function App() {
         }
         setDriveFileTabsMap(tabsCache);
 
+        pendingDeepSearch.forEach(({ index, tcName, ranked, candidateFiles }) => {
+            let bestFileId = '';
+            let bestTab = '';
+            let bestCombinedScore = 0;
+
+            candidateFiles.forEach(file => {
+                const fileScoreEntry = ranked.find(r => r.file.id === file.id);
+                const fileScore = fileScoreEntry ? fileScoreEntry.score : 0;
+                const tabs = (tabsCache[file.id] || []).filter(t => !isChangelogTab(t));
+
+                if (tabs.length === 0) {
+                    if (fileScore > bestCombinedScore) {
+                        bestCombinedScore = fileScore;
+                        bestFileId = file.id;
+                        bestTab = '';
+                    }
+                    return;
+                }
+
+                tabs.forEach(tab => {
+                    const tabScore = scoreTextMatch(tcName, tab);
+                    const pairBonus = scoreProfilePair(tcName, `${file.name} ${tab}`);
+                    const combinedScore = fileScore + tabScore * 1.5 + pairBonus;
+                    if (combinedScore > bestCombinedScore && (fileScore > 0 || tabScore > 0 || pairBonus > 0)) {
+                        bestCombinedScore = combinedScore;
+                        bestFileId = file.id;
+                        bestTab = tab;
+                    }
+                });
+            });
+
+            if (bestFileId) {
+                resolved[index].selectedFileId = bestFileId;
+                if (bestTab) resolved[index]._preferredTab = bestTab;
+            }
+        });
+
         resolved = resolved.map(tc => {
             const tabs = tabsCache[tc.selectedFileId] || [];
+            const selectedFile = files.find(f => f.id === tc.selectedFileId);
             let matchedTab = '';
             if (tc._preferredTab && tabs.includes(tc._preferredTab)) {
                 matchedTab = tc._preferredTab;
             } else {
-                matchedTab = findBestTabMatch(tc.name, tabs);
+                matchedTab = findBestTabMatch(tc.name, tabs, selectedFile ? selectedFile.name : '');
             }
             const { _preferredTab, ...cleanTc } = tc;
             return { ...cleanTc, selectedTab: matchedTab };
@@ -1174,7 +1536,8 @@ export default function App() {
             }
         }
 
-        const matchedTab = targetTc ? findBestTabMatch(targetTc.name, tabs) : '';
+        const selectedFile = driveFolderFiles.find(f => f.id === newFileId);
+        const matchedTab = targetTc ? findBestTabMatch(targetTc.name, tabs, selectedFile ? selectedFile.name : '') : '';
         if (targetTc) {
             saveTcMappingToCache(sheetName.split(',')[0], targetTc.name, newFileId, matchedTab);
         }
@@ -1266,6 +1629,8 @@ export default function App() {
                             const fetchedBoards = bData.values.map(b => ({ id: b.id, name: b.name }));
                             setAvailableBoards(fetchedBoards);
                             setSelectedBoardId(String(fetchedBoards[0].id));
+                        } else {
+                            setAvailableBoards([]);
                         }
                     }
                 } catch (e) {
@@ -1462,8 +1827,8 @@ export default function App() {
 
     const handleAddScope = () => {
         const val = newScopeInput.trim();
-        if (val && !scopesList.includes(val)) {
-            setScopesList(prev => [...prev, val]);
+        if (val && !scopesList.some(s => s.toLowerCase() === val.toLowerCase())) {
+            setScopesList(prev => sortScopes([...prev, val]));
             setCheckedScopesMap(prev => ({ ...prev, [val]: true }));
             setNewScopeInput('');
         }
@@ -1476,6 +1841,28 @@ export default function App() {
             delete next[scope];
             return next;
         });
+    };
+
+    const handleWorkspaceSwitch = (newCloudId) => {
+        setIsWorkspaceOpen(false);
+        if (newCloudId === jiraCloudId) return;
+        setJiraCloudId(newCloudId);
+        localStorage.setItem('jira_cloud_id', newCloudId);
+        localStorage.setItem('last_jira_cloud_id', newCloudId);
+        setAvailableProjects([]);
+        setAvailableBoards([]);
+        setSelectedBoardId('');
+        setEpicOptions([]);
+        setEpicTasksList([]);
+        setSelectedEpicKey([]);
+        setSelectedTaskKey([]);
+        setJiraStatuses([]);
+        setJiraPrioritiesList([]);
+        setJiraIssueTypesList([]);
+        setJiraTagsList([]);
+        setScannedJiraIssues([]);
+        setAuthTrigger(prev => prev + 1);
+        showToast("Switched Jira Workspace", 'success');
     };
 
     const handleGenerate = async () => {
@@ -2381,11 +2768,19 @@ export default function App() {
 
     const statusPillList = Array.from(new Set(jiraStatuses.map(cleanStatusName)));
     const selectedScopesCount = scopesList.filter(s => !!checkedScopesMap[s]).length;
+    const trimmedScopeInput = newScopeInput.trim();
+    const scopeExists = scopesList.some(s => s.toLowerCase() === trimmedScopeInput.toLowerCase());
+    const canAddScope = Boolean(trimmedScopeInput) && !scopeExists;
+    const filteredScopesList = trimmedScopeInput
+        ? scopesList.filter(s => s.toLowerCase().includes(trimmedScopeInput.toLowerCase()))
+        : scopesList;
     const activeStatusCount = statusPillList.filter(s => !!checkedJiraB[s]).length;
     const activeIssueTypesCount = jiraIssueTypesList.filter(t => !!checkedIssueTypesMap[t]).length;
     const activePrioritiesCount = jiraPrioritiesList.filter(p => !!checkedPrioritiesMap[p]).length;
     const activeTagsCount = filteredJiraTagsList.filter(t => !!checkedJiraTagsMap[t]).length;
     const boardOptions = availableBoards.map(b => ({ value: String(b.id), label: `${b.name} (${b.id})` }));
+    const activeWorkspace = workspaces.find(ws => ws.id === jiraCloudId) || workspaces[0];
+    const activeWorkspaceLabel = activeWorkspace ? `${activeWorkspace.name} (${extractDomain(activeWorkspace.url)})` : 'Select Workspace';
 
     const handleSwitchMode = (mode) => {
         setActiveTabMode(mode);
@@ -2393,24 +2788,24 @@ export default function App() {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 text-slate-800 font-sans pb-32">
-            <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-3 shadow-sm">
-                <div className="max-w-[1600px] mx-auto flex flex-wrap justify-between items-center gap-4">
-                    <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+        <div className="min-h-screen w-full bg-slate-100 text-slate-800 font-sans pb-20">
+            <header className="sticky top-0 z-30 w-full bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-2 shadow-sm">
+                <div className="w-full flex flex-wrap justify-between items-center gap-3">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                         </div>
                         <div>
-                            <h1 className="text-base font-extrabold text-slate-900 tracking-tight leading-tight">QC Report Tool</h1>
-                            <p className="text-[11px] text-slate-500 font-medium">Internal Report Generator</p>
+                            <h1 className="text-sm font-extrabold text-slate-900 tracking-tight leading-tight">QC Report Tool</h1>
+                            <p className="text-[10px] text-slate-500 font-medium">Internal Report Generator</p>
                         </div>
                     </div>
 
-                    <div className="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200 w-fit">
+                    <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200 w-fit">
                         <button
                             type="button"
                             onClick={() => handleSwitchMode('classic')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'classic' ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}`}
+                            className={`px-3 py-1 rounded-md text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'classic' ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}`}
                         >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
                             Standard Flow
@@ -2418,64 +2813,59 @@ export default function App() {
                         <button
                             type="button"
                             onClick={() => handleSwitchMode('hierarchy')}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                            className={`px-3 py-1 rounded-md text-xs font-bold transition-all duration-200 flex items-center gap-1.5 ${activeTabMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                         >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
                             Tree Flow
                         </button>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                         {workspaces.length > 0 && jiraToken && (
-                            <div className="relative flex items-center group">
-                                <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
-                                    <svg className="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-                                </div>
-                                <select
-                                    value={jiraCloudId || ''}
-                                    onChange={e => {
-                                        const newCloudId = e.target.value;
-                                        setJiraCloudId(newCloudId);
-                                        localStorage.setItem('jira_cloud_id', newCloudId);
-                                        setAvailableProjects([]);
-                                        setEpicOptions([]);
-                                        setEpicTasksList([]);
-                                        setSelectedEpicKey([]);
-                                        setSelectedTaskKey([]);
-                                        setJiraStatuses([]);
-                                        setJiraPrioritiesList([]);
-                                        setJiraIssueTypesList([]);
-                                        setJiraTagsList([]);
-                                        setScannedJiraIssues([]);
-                                        setAuthTrigger(prev => prev + 1);
-                                        showToast("Switched Jira Workspace", 'success');
-                                    }}
-                                    className="h-9 pl-8 pr-8 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-300 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer appearance-none transition-all"
-                                    style={{ WebkitAppearance: 'none', MozAppearance: 'none' }}
+                            <div ref={workspaceDropdownRef} className="relative">
+                                <button
+                                    type="button"
+                                    title={activeWorkspaceLabel}
+                                    onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
+                                    className="h-8 px-2.5 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-300 rounded-lg text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 flex items-center gap-2 transition-all max-w-[240px]"
                                 >
-                                    {workspaces.map(ws => (
-                                        <option key={ws.id} value={ws.id}>
-                                            {ws.name} ({extractDomain(ws.url)})
-                                        </option>
-                                    ))}
-                                </select>
-                                <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
-                                    <svg className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4" /></svg>
-                                </div>
+                                    <svg className="w-3.5 h-3.5 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                    <span className="truncate">{activeWorkspaceLabel}</span>
+                                    <svg className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isWorkspaceOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+                                </button>
+                                {isWorkspaceOpen && (
+                                    <div className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-50 overflow-hidden">
+                                        {workspaces.map(ws => {
+                                            const wsLabel = `${ws.name} (${extractDomain(ws.url)})`;
+                                            const isSelected = ws.id === jiraCloudId;
+                                            return (
+                                                <button
+                                                    key={ws.id}
+                                                    type="button"
+                                                    onClick={() => handleWorkspaceSwitch(ws.id)}
+                                                    className={`w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${isSelected ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                                                >
+                                                    <span className="truncate">{wsLabel}</span>
+                                                    {isSelected && <span className="text-indigo-600 text-[11px] shrink-0">✓</span>}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
                             </div>
                         )}
 
-                        <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                        <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">
                             <span className={`w-2 h-2 rounded-full ${jiraToken && jiraCloudId ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-400'}`}></span>
                             <span className="text-xs font-semibold text-slate-700 hidden sm:inline-block">
                                 {jiraToken && jiraCloudId ? "Jira Connected" : "Disconnected"}
                             </span>
                             {jiraToken && jiraCloudId ? (
-                                <button onClick={handleJiraDisconnect} className="text-[11px] px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-lg border border-slate-300 transition-all">
+                                <button onClick={handleJiraDisconnect} className="text-[11px] px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-md border border-slate-300 transition-all">
                                     Disconnect
                                 </button>
                             ) : (
-                                <button onClick={initiateJiraSSO} className="text-xs px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow-sm transition-all">
+                                <button onClick={initiateJiraSSO} className="text-xs px-2.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-md shadow-sm transition-all">
                                     Connect SSO
                                 </button>
                             )}
@@ -2484,26 +2874,23 @@ export default function App() {
                 </div>
             </header>
 
-            <div className="max-w-[1600px] mx-auto px-6 pt-6 flex flex-col gap-6">
-                <main className="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5">
-                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                            <div className="flex items-center gap-2.5">
-                                <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">1</span>
-                                <div>
-                                    <h2 className="text-sm font-bold text-slate-900">Data Sources</h2>
-                                    <p className="text-[11px] text-slate-400 font-medium">Jira Board & Google Sheet</p>
-                                </div>
+            <div className="w-full px-4 pt-3 flex flex-col gap-4">
+                <main className="w-full grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                            <div className="flex items-center gap-2">
+                                <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">1</span>
+                                <h2 className="text-xs font-bold text-slate-900">Data Sources</h2>
                             </div>
                             {activeTabMode === 'hierarchy' && (
                                 <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-md">Tree Mode</span>
                             )}
                         </div>
 
-                        <div className="flex flex-col gap-3.5">
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-2">
+                        <div className="flex flex-col gap-2.5">
+                            <div className="flex flex-col gap-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-1.5">
                                     <div className="flex-1 min-w-0">
                                         <SearchableDropdown
                                             ref={projectKeyRef}
@@ -2517,6 +2904,8 @@ export default function App() {
                                                     setEpicTasksList([]);
                                                     setSelectedParent('All');
                                                     setJiraParents([]);
+                                                    setAvailableBoards([]);
+                                                    setSelectedBoardId('');
                                                 }
                                                 setSheetName(val);
                                                 setFormErrors(prev => prev.filter(err => err !== "Project Key"));
@@ -2525,15 +2914,15 @@ export default function App() {
                                             isError={formErrors.includes("Project Key")}
                                         />
                                     </div>
-                                    <button type="button" onClick={handleLoadStatuses} className="px-3 h-[38px] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-1 shrink-0">
+                                    <button type="button" onClick={handleLoadStatuses} className="px-2.5 h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1 shrink-0">
                                         <span>↻ Sync</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-2">
+                            <div className="flex flex-col gap-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-1.5 items-center">
                                     <input
                                         ref={boardIdRef}
                                         type="text"
@@ -2542,36 +2931,31 @@ export default function App() {
                                             setSelectedBoardId(e.target.value);
                                             setFormErrors(prev => prev.filter(err => err !== "Board ID"));
                                         }}
-                                        placeholder="Type Board ID..."
-                                        className={`flex-1 min-w-0 h-[38px] px-3 bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
+                                        placeholder="Board ID..."
+                                        className={`w-28 shrink-0 h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
                                     />
-                                    {boardOptions.length > 0 && (
-                                        <select
+                                    <div className="flex-1 min-w-0">
+                                        <SearchableDropdown
+                                            options={boardOptions}
                                             value={boardOptions.some(b => b.value === String(selectedBoardId)) ? String(selectedBoardId) : ''}
-                                            onChange={e => {
-                                                if (e.target.value) {
-                                                    setSelectedBoardId(e.target.value);
+                                            onChange={val => {
+                                                if (val) {
+                                                    setSelectedBoardId(val);
                                                     setFormErrors(prev => prev.filter(err => err !== "Board ID"));
                                                 }
                                             }}
-                                            className="w-1/2 h-[38px] px-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600 cursor-pointer"
-                                        >
-                                            <option value="">Select Board...</option>
-                                            {boardOptions.map(opt => (
-                                                <option key={opt.value} value={opt.value}>
-                                                    {opt.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    )}
+                                            placeholder={boardOptions.length > 0 ? "Select Board..." : "Select Board (Sync Studio)..."}
+                                            isError={formErrors.includes("Board ID")}
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
                             {activeTabMode === 'hierarchy' ? (
-                                <div className="flex flex-col gap-3 p-3.5 bg-indigo-50/50 rounded-xl border border-indigo-100">
-                                    <div className="flex flex-col gap-1.5">
+                                <div className="flex flex-col gap-2 p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
+                                    <div className="flex flex-col gap-1">
                                         <div className="flex justify-between items-center">
-                                            <label className="text-xs font-bold text-indigo-900">Select Epic ( Game Id - TESTING )</label>
+                                            <label className="text-[11px] font-bold text-indigo-900">Select Epic ( Game Id - TESTING )</label>
                                             {isLoadingEpics && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Syncing...</span>}
                                         </div>
                                         <SearchableDropdown
@@ -2583,9 +2967,9 @@ export default function App() {
                                         />
                                     </div>
 
-                                    <div className="flex flex-col gap-1.5">
+                                    <div className="flex flex-col gap-1">
                                         <div className="flex justify-between items-center">
-                                            <label className="text-xs font-bold text-indigo-900">Select Task - ( [QC] Bug List )<span className="text-rose-500">*</span></label>
+                                            <label className="text-[11px] font-bold text-indigo-900">Select Task - ( [QC] Bug List )<span className="text-rose-500">*</span></label>
                                             {isLoadingTasks && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Loading...</span>}
                                         </div>
                                         <SearchableDropdown
@@ -2602,9 +2986,9 @@ export default function App() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Epic Filter</label>
-                                    <select value={selectedParent} onChange={e => setSelectedParent(e.target.value)} className="h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Epic Filter</label>
+                                    <select value={selectedParent} onChange={e => setSelectedParent(e.target.value)} className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600">
                                         <option value="All">All Epics (Default)</option>
                                         {jiraParents.map(p => <option key={p.key} value={p.key}>{p.name} ({p.key})</option>)}
                                     </select>
@@ -2612,10 +2996,10 @@ export default function App() {
                             )}
                         </div>
 
-                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-2">
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
+                            <div className="flex flex-col gap-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
+                                <div className="flex gap-1.5">
                                     <div className="flex-1 min-w-0">
                                         <SearchableDropdown
                                             isMulti={true}
@@ -2630,14 +3014,14 @@ export default function App() {
                                             isError={formErrors.includes("Sheet Tab Name")}
                                         />
                                     </div>
-                                    <button type="button" onClick={handleLoadTabs} className="px-3 h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-all flex items-center justify-center shrink-0">
+                                    <button type="button" onClick={handleLoadTabs} className="px-2.5 h-8 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg transition-all flex items-center justify-center shrink-0">
                                         <span>↻ Load</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="bg-slate-50 border border-slate-200 rounded-xl">
-                                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                            <div className="bg-slate-50 border border-slate-200 rounded-lg">
+                                <div className="px-3 py-2 flex items-center justify-between gap-2">
                                     <button
                                         type="button"
                                         onClick={() => setIsTcMappingAccordionOpen(!isTcMappingAccordionOpen)}
@@ -2645,7 +3029,7 @@ export default function App() {
                                     >
                                         <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
                                         <span className="truncate">In Progress / Failed TCs</span>
-                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                                             {inProgressTcs.length}
                                         </span>
                                         <span className="text-slate-400 text-[10px]">{isTcMappingAccordionOpen ? '▲' : '▼'}</span>
@@ -2654,16 +3038,16 @@ export default function App() {
                                         type="button"
                                         onClick={handleLoadInProgressTcs}
                                         disabled={isLoadingTcsMapping}
-                                        className="px-2.5 h-7 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded-lg transition-all disabled:opacity-50 shrink-0"
+                                        className="px-2 h-6 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded-md transition-all disabled:opacity-50 shrink-0"
                                     >
                                         {isLoadingTcsMapping ? "Loading..." : "↻ Load"}
                                     </button>
                                 </div>
 
                                 {isTcMappingAccordionOpen && (
-                                    <div className="p-3 border-t border-slate-200 flex flex-col gap-2.5">
+                                    <div className="p-2.5 border-t border-slate-200 flex flex-col gap-2">
                                         {inProgressTcs.length === 0 ? (
-                                            <div className="p-3 text-center text-[11px] text-slate-400 italic bg-white rounded-lg border border-dashed border-slate-200">
+                                            <div className="p-2.5 text-center text-[11px] text-slate-400 italic bg-white rounded-lg border border-dashed border-slate-200">
                                                 Auto-runs on <strong>Generate</strong>, or click <strong>↻ Load</strong> to adjust manually.
                                             </div>
                                         ) : (
@@ -2672,30 +3056,38 @@ export default function App() {
                                                 const fileOptions = driveFolderFiles.map(f => ({ value: f.id, label: f.name }));
                                                 const tabOptions = (driveFileTabsMap[tc.selectedFileId] || []).map(t => ({ value: t, label: t }));
                                                 return (
-                                                    <div key={tc.id} className="p-2.5 bg-white border border-slate-200 rounded-xl flex flex-col gap-2">
+                                                    <div key={tc.id} className="p-2 bg-white border border-slate-200 rounded-lg flex flex-col gap-1.5">
                                                         <div className="flex items-center justify-between gap-2">
-                                                            <span className="text-xs font-bold text-slate-800 truncate" title={tc.name}>{tc.name}</span>
+                                                            <span className="text-xs font-bold text-slate-800 break-words leading-snug" title={tc.name}>{tc.name}</span>
                                                             <div className="flex items-center gap-1.5 shrink-0">
                                                                 <span className="text-[10px] font-bold text-slate-500">{tc.remaining}</span>
-                                                                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isFailed ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isFailed ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
                                                                     {tc.status}
                                                                 </span>
                                                             </div>
                                                         </div>
-                                                        <div className="grid grid-cols-2 gap-2">
-                                                            <SearchableDropdown
-                                                                options={fileOptions}
-                                                                value={tc.selectedFileId}
-                                                                onChange={(val) => handleTcFileChange(idx, val)}
-                                                                placeholder="Select File..."
-                                                            />
-                                                            <SearchableDropdown
-                                                                options={tabOptions}
-                                                                value={tc.selectedTab}
-                                                                onChange={(val) => handleTcTabChange(idx, val)}
-                                                                placeholder={tc.selectedFileId ? "Select Tab..." : "File first..."}
-                                                            />
-                                                        </div>
+                                                        <div className="grid grid-cols-3 gap-1.5 items-start">
+    <div className="col-span-2 flex flex-col gap-0.5 min-w-0">
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">TC File</span>
+        <SearchableDropdown
+            options={fileOptions}
+            value={tc.selectedFileId}
+            onChange={(val) => handleTcFileChange(idx, val)}
+            placeholder="Select File..."
+            wrapText={true}
+        />
+    </div>
+    <div className="col-span-1 flex flex-col gap-0.5 min-w-0">
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Sheet Tab</span>
+        <SearchableDropdown
+            options={tabOptions}
+            value={tc.selectedTab}
+            onChange={(val) => handleTcTabChange(idx, val)}
+            placeholder={tc.selectedFileId ? "Tab..." : "File first..."}
+            wrapText={true}
+        />
+    </div>
+</div>
                                                     </div>
                                                 );
                                             })
@@ -2706,19 +3098,16 @@ export default function App() {
                         </div>
                     </section>
 
-                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5">
-                        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-                            <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">2</span>
-                            <div>
-                                <h2 className="text-sm font-bold text-slate-900">Report & Environments</h2>
-                                <p className="text-[11px] text-slate-400 font-medium">Metadata, Versions, Links & Notes</p>
-                            </div>
+                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
+                        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                            <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">2</span>
+                            <h2 className="text-xs font-bold text-slate-900">Report & Environments</h2>
                         </div>
 
-                        <div className="flex flex-col gap-3.5">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Game ID - Game Name <span className="text-rose-500">*</span></label>
+                        <div className="flex flex-col gap-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Game ID - Game Name <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={reportNameRef}
                                         type="text"
@@ -2728,18 +3117,18 @@ export default function App() {
                                             setFormErrors(prev => prev.filter(err => err !== "Report Name"));
                                         }}
                                         placeholder="Id - Game Name"
-                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                        className={`w-full h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Report Name") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                     />
                                 </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Report Date</label>
-                                    <input type="date" value={dateReport} onChange={e => setDateReport(e.target.value)} className="w-full h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Report Date</label>
+                                    <input type="date" value={dateReport} onChange={e => setDateReport(e.target.value)} className="w-full h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={qcTeamRef}
                                         type="text"
@@ -2749,20 +3138,20 @@ export default function App() {
                                             setFormErrors(prev => prev.filter(err => err !== "QC Team"));
                                         }}
                                         placeholder="Victor, Anna..."
-                                        className={`w-full h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                        className={`w-full h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                     />
                                 </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Testing Status</label>
-                                    <input type="text" value={testingStatus} onChange={e => setTestingStatus(e.target.value)} placeholder="In-testing..." className="w-full h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Testing Status</label>
+                                    <input type="text" value={testingStatus} onChange={e => setTestingStatus(e.target.value)} placeholder="In-testing..." className="w-full h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
                             </div>
                         </div>
 
-                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-3.5">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={gameVersionRef}
                                         type="text"
@@ -2772,30 +3161,30 @@ export default function App() {
                                             setFormErrors(prev => prev.filter(err => err !== "Game Version"));
                                         }}
                                         placeholder="1.0.0"
-                                        className={`h-[38px] px-3 bg-slate-50 border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Game Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                        className={`h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Game Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                     />
                                 </div>
 
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Version Date</label>
-                                    <input type="date" value={dateGame} onChange={e => setDateGame(e.target.value)} className="h-[38px] px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Version Date</label>
+                                    <input type="date" value={dateGame} onChange={e => setDateGame(e.target.value)} className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
                             </div>
 
-                            <div className="flex flex-col gap-1.5">
-                                <label className="text-xs font-semibold text-slate-700">Platforms & Links</label>
-                                <div className="flex flex-wrap gap-2">
-                                    <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkWebapp ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Webapp</button>
-                                    <button type="button" onClick={() => setChkApptek(!chkApptek)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkApptek ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>App</button>
-                                    <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkPreprod ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Preprod</button>
-                                    <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${chkCustomIframe ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Custom Iframe</button>
+                            <div className="flex flex-col gap-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Platforms & Links</label>
+                                <div className="flex flex-wrap gap-1.5">
+                                    <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkWebapp ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Webapp</button>
+                                    <button type="button" onClick={() => setChkApptek(!chkApptek)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkApptek ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>App</button>
+                                    <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkPreprod ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Preprod</button>
+                                    <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkCustomIframe ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Custom Iframe</button>
                                 </div>
                             </div>
 
                             {(chkWebapp || chkApptek) && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-xs font-semibold text-slate-700">App Version <span className="text-rose-500">*</span></label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-[11px] font-semibold text-slate-700">App Version <span className="text-rose-500">*</span></label>
                                         <input
                                             ref={appVersionRef}
                                             type="text"
@@ -2805,64 +3194,64 @@ export default function App() {
                                                 setFormErrors(prev => prev.filter(err => err !== "App Version"));
                                             }}
                                             placeholder="3.41.790"
-                                            className={`h-[38px] px-3 bg-white border rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                            className={`h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                         />
                                     </div>
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-xs font-semibold text-slate-700">Webapp / App Link or ID</label>
-                                        <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Server number (e.g. 8) or URL..." className="w-full h-[38px] px-3 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-[11px] font-semibold text-slate-700">Webapp / App Link or ID</label>
+                                        <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Server number (e.g. 8) or URL..." className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
                                     </div>
                                 </div>
                             )}
 
                             {chkPreprod && (
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Preprod Link</label>
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Preprod Link</label>
                                     <textarea
                                         value={linkPreprod}
                                         onChange={e => setLinkPreprod(e.target.value)}
                                         ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
                                         placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..."
                                         rows="2"
-                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                        className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                     />
                                 </div>
                             )}
 
                             {chkCustomIframe && (
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-semibold text-slate-700">Custom Iframes</label>
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Custom Iframes</label>
                                     <textarea
                                         value={customIframesData}
                                         onChange={e => setCustomIframesData(e.target.value)}
                                         ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
                                         placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..."
                                         rows="2"
-                                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                        className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                     />
                                 </div>
                             )}
                         </div>
 
-                        <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-1.5">
                             <div className="flex justify-between items-center">
-                                <label className="text-xs font-semibold text-slate-700">Custom Notes</label>
-                                <button type="button" onClick={handleAddNote} className="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
+                                <label className="text-[11px] font-semibold text-slate-700">Custom Notes</label>
+                                <button type="button" onClick={handleAddNote} className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
                             </div>
                             {customNotesData.length === 0 ? (
                                 <p className="text-[11px] text-slate-400 italic">No custom notes added.</p>
                             ) : (
                                 customNotesData.map((noteText, idx) => (
-                                    <div key={idx} className="flex gap-2 items-start">
+                                    <div key={idx} className="flex gap-1.5 items-start">
                                         <textarea
                                             value={noteText}
                                             onChange={e => handleNoteChange(idx, e.target.value)}
                                             ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
                                             placeholder="Custom notes..."
                                             rows="2"
-                                            className="flex-1 p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                            className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                         />
-                                        <button type="button" onClick={() => handleNoteDelete(idx)} className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all mt-0.5">
+                                        <button type="button" onClick={() => handleNoteDelete(idx)} className="p-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all mt-0.5">
                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                         </button>
                                     </div>
@@ -2871,23 +3260,20 @@ export default function App() {
                         </div>
                     </section>
 
-                    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
-                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                            <div className="flex items-center gap-2.5">
-                                <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center border border-indigo-100">3</span>
-                                <div>
-                                    <h2 className="text-sm font-bold text-slate-900">Scope & Jira Filters</h2>
-                                    <p className="text-[11px] text-slate-400 font-medium">Testing Scope & Ticket Criteria</p>
-                                </div>
+                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                            <div className="flex items-center gap-2">
+                                <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">3</span>
+                                <h2 className="text-xs font-bold text-slate-900">Scope & Jira Filters</h2>
                             </div>
                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${selectedScopesCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-600'}`}>
                                 {selectedScopesCount} scopes
                             </span>
                         </div>
 
-                        <div className="flex flex-col gap-2.5">
+                        <div className="flex flex-col gap-2">
                             <div className="flex justify-between items-center">
-                                <label className="text-xs font-semibold text-slate-700">Scope of Testing <span className="text-rose-500">*</span></label>
+                                <label className="text-[11px] font-semibold text-slate-700">Scope of Testing <span className="text-rose-500">*</span></label>
                                 <div className="flex gap-2 text-[11px]">
                                     <button type="button" onClick={() => toggleAllScopes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
                                     <span className="text-slate-300">|</span>
@@ -2895,36 +3281,70 @@ export default function App() {
                                 </div>
                             </div>
 
-                            <div className="flex gap-2">
-                                <input type="text" value={newScopeInput} onChange={e => setNewScopeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddScope()} placeholder="Add custom scope..." className="flex-1 h-9 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600" />
-                                <button type="button" onClick={handleAddScope} className="px-3 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 transition-all shrink-0">+ Add</button>
+                            <div className="flex gap-1.5">
+                                <div className="relative flex-1 min-w-0">
+                                    <input
+                                        type="text"
+                                        value={newScopeInput}
+                                        onChange={e => setNewScopeInput(e.target.value)}
+                                        onKeyDown={e => e.key === 'Enter' && canAddScope && handleAddScope()}
+                                        placeholder="Search or add custom scope..."
+                                        className="w-full h-8 pl-2.5 pr-7 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600"
+                                    />
+                                    {newScopeInput && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setNewScopeInput('')}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[11px]"
+                                        >
+                                            ✕
+                                        </button>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleAddScope}
+                                    disabled={!canAddScope}
+                                    className={`px-2.5 h-8 text-xs font-bold rounded-lg border transition-all shrink-0 ${canAddScope ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm' : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'}`}
+                                >
+                                    + Add
+                                </button>
                             </div>
 
-                            <div className="flex flex-wrap gap-1.5 max-h-[180px] overflow-y-auto pr-1">
-                                {scopesList.map(scope => {
+                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
+                                {filteredScopesList.length > 0 ? filteredScopesList.map(scope => {
                                     const isChecked = !!checkedScopesMap[scope];
                                     return (
-                                        <div key={scope} className={`group flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}>
-                                            <span onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))} className="flex items-center gap-1.5">
-                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                <span>{scope}</span>
+                                        <div
+                                            key={scope}
+                                            title={scope}
+                                            onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))}
+                                            className={`group flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}
+                                        >
+                                            <span className="flex items-center gap-1.5 min-w-0">
+                                                <span className={`w-3 h-3 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                <span className="truncate">{scope}</span>
                                             </span>
                                             {!DEFAULT_SCOPES.includes(scope) && (
-                                                <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 ml-0.5">✕</button>
+                                                <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 shrink-0">✕</button>
                                             )}
                                         </div>
                                     );
-                                })}
+                                }) : (
+                                    <div className="col-span-2 xl:col-span-3 py-2.5 text-center text-[11px] text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                                        No matching scope found. Click <strong>+ Add</strong> to create &quot;{trimmedScopeInput}&quot;.
+                                    </div>
+                                )}
                             </div>
                         </div>
 
-                        <div className="pt-3 border-t border-slate-100 flex flex-col gap-2.5">
-                            <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
-                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2">
+                            <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
                                     <span className="flex items-center gap-2">
                                         <span>Jira Statuses</span>
                                         {statusPillList.length > 0 && (
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                                                 {activeStatusCount}/{statusPillList.length}
                                             </span>
                                         )}
@@ -2933,14 +3353,14 @@ export default function App() {
                                 </button>
 
                                 {isAccordionOpen && (
-                                    <div className="p-3 border-t border-slate-200 bg-slate-50">
+                                    <div className="p-2.5 border-t border-slate-200 bg-slate-50">
                                         {statusPillList.length === 0 ? (
-                                            <div className="p-3 text-center text-xs text-slate-400 italic">
+                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
                                                 Select a Studio and click <strong>↻ Sync</strong>.
                                             </div>
                                         ) : (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                                <div className="flex flex-col gap-1.5">
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                <div className="flex flex-col gap-1">
                                                     <div className="flex justify-between items-center">
                                                         <span className="text-[10px] font-bold text-slate-500 uppercase">Count</span>
                                                         <div className="flex gap-1 text-[9px]">
@@ -2952,7 +3372,7 @@ export default function App() {
                                                     {statusPillList.map(s => {
                                                         const isChecked = !!checkedJiraB[s];
                                                         return (
-                                                            <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                                 <span className="text-[10px] font-semibold truncate">{s}</span>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             </div>
@@ -2960,7 +3380,7 @@ export default function App() {
                                                     })}
                                                 </div>
 
-                                                <div className="flex flex-col gap-1.5">
+                                                <div className="flex flex-col gap-1">
                                                     <div className="flex justify-between items-center">
                                                         <span className="text-[10px] font-bold text-slate-500 uppercase">Unverified</span>
                                                         <div className="flex gap-1 text-[9px]">
@@ -2972,7 +3392,7 @@ export default function App() {
                                                     {statusPillList.map(s => {
                                                         const isChecked = !!checkedJiraUnverified[s];
                                                         return (
-                                                            <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                                 <span className="text-[10px] font-semibold truncate">{s}</span>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             </div>
@@ -2980,7 +3400,7 @@ export default function App() {
                                                     })}
                                                 </div>
 
-                                                <div className="flex flex-col gap-1.5">
+                                                <div className="flex flex-col gap-1">
                                                     <div className="flex justify-between items-center">
                                                         <span className="text-[10px] font-bold text-slate-500 uppercase">Pending</span>
                                                         <div className="flex gap-1 text-[9px]">
@@ -2992,7 +3412,7 @@ export default function App() {
                                                     {statusPillList.map(s => {
                                                         const isChecked = !!checkedJiraPending[s];
                                                         return (
-                                                            <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                                 <span className="text-[10px] font-semibold truncate">{s}</span>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             </div>
@@ -3006,11 +3426,11 @@ export default function App() {
                             </div>
 
                             {jiraIssueTypesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
-                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
                                         <span className="flex items-center gap-2">
                                             <span>Worktypes</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                                                 {activeIssueTypesCount}/{jiraIssueTypesList.length}
                                             </span>
                                         </span>
@@ -3018,8 +3438,8 @@ export default function App() {
                                     </button>
 
                                     {isIssueTypeAccordionOpen && (
-                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-2">
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
                                                 <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
                                                 <div className="flex gap-1 text-[9px]">
                                                     <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
@@ -3027,11 +3447,11 @@ export default function App() {
                                                     <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
                                                 {jiraIssueTypesList.map(type => {
                                                     const isChecked = !!checkedIssueTypesMap[type];
                                                     return (
-                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                             <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             <span className="text-[10px] font-semibold">{type}</span>
                                                         </div>
@@ -3044,11 +3464,11 @@ export default function App() {
                             )}
 
                             {jiraPrioritiesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
-                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
                                         <span className="flex items-center gap-2">
                                             <span>Priorities</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                                                 {activePrioritiesCount}/{jiraPrioritiesList.length}
                                             </span>
                                         </span>
@@ -3056,8 +3476,8 @@ export default function App() {
                                     </button>
 
                                     {isPriorityAccordionOpen && (
-                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-2">
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
                                                 <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
                                                 <div className="flex gap-1 text-[9px]">
                                                     <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
@@ -3065,11 +3485,11 @@ export default function App() {
                                                     <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
                                                 {jiraPrioritiesList.map(priority => {
                                                     const isChecked = !!checkedPrioritiesMap[priority];
                                                     return (
-                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                             <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             <span className="text-[10px] font-semibold">{priority}</span>
                                                         </div>
@@ -3082,11 +3502,11 @@ export default function App() {
                             )}
 
                             {jiraTagsList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
-                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
                                         <span className="flex items-center gap-2">
                                             <span>Tags [Type]</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                                                 {activeTagsCount}/{filteredJiraTagsList.length}
                                             </span>
                                         </span>
@@ -3094,8 +3514,8 @@ export default function App() {
                                     </button>
 
                                     {isTagAccordionOpen && (
-                                        <div className="p-3 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-2">
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
                                                 <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
                                                 <div className="flex gap-1 text-[9px]">
                                                     <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
@@ -3108,11 +3528,11 @@ export default function App() {
                                                     No tags match the selected Statuses, Worktypes, and Priorities.
                                                 </div>
                                             ) : (
-                                                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                                                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
                                                     {filteredJiraTagsList.map(tag => {
                                                         const isChecked = !!checkedJiraTagsMap[tag];
                                                         return (
-                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                                 <span className="text-[10px] font-semibold">{tag}</span>
                                                             </div>
@@ -3129,13 +3549,13 @@ export default function App() {
                 </main>
             </div>
 
-            <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40">
-                <div className="bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 rounded-2xl p-2 shadow-2xl flex items-center justify-center gap-2">
+            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+                <div className="bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 rounded-xl p-1.5 shadow-2xl flex items-center justify-center gap-2">
                     <button
                         type="button"
                         onClick={handleGenerate}
                         disabled={isGenerating}
-                        className="w-36 h-10 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="w-36 h-9 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                         {isGenerating ? (
                             <>
@@ -3154,7 +3574,7 @@ export default function App() {
                         type="button"
                         onClick={() => setIsPreviewOpen(true)}
                         disabled={!outputReport}
-                        className="w-28 h-10 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center whitespace-nowrap"
+                        className="w-24 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center whitespace-nowrap"
                     >
                         Preview
                     </button>
@@ -3163,7 +3583,7 @@ export default function App() {
                         type="button"
                         onClick={executeCopy}
                         disabled={!outputReport}
-                        className="w-28 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all disabled:opacity-40 disabled:bg-slate-200 disabled:text-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="w-24 h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all disabled:opacity-40 disabled:bg-slate-200 disabled:text-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
