@@ -2577,10 +2577,15 @@ export default function App() {
                                         const tickets = typeContainers['BUG'][tag][priority];
                                         jiraBody += `- ${priority}: ${tickets.length}\n`;
 
-                                        const isHighPriority = priority.toLowerCase().includes('high');
-                                        if (buildStatusCount <= 5 || isHighPriority) {
-                                            tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
-                                        }
+                                        const pLower = priority.toLowerCase();
+const isHighOrAbove =
+    pLower.includes('high') ||
+    pLower.includes('critical') ||
+    pLower.includes('highest');
+
+if (buildStatusCount <= 5 || isHighOrAbove) {
+    tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
+}
                                     }
                                 };
 
@@ -2612,10 +2617,14 @@ export default function App() {
                                     const tickets = priorityMapForType[priority];
                                     jiraBody += `- ${priority}: ${tickets.length}\n`;
 
-                                    const isHighPriority = priority.toLowerCase().includes('high');
-                                    if (buildStatusCount <= 5 || isHighPriority) {
-                                        tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
-                                    }
+                                    const isHighOrAbove =
+    pLower.includes('high') ||
+    pLower.includes('critical') ||
+    pLower.includes('highest');
+
+if (buildStatusCount <= 5 || isHighOrAbove) {
+    tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
+}
                                 }
                             };
 
