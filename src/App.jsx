@@ -49,6 +49,13 @@ const extractDomain = (url) => {
     }
 };
 
+const getFilterBadgeClass = (active, total) => {
+    if (total === 0) return 'bg-slate-100 text-slate-400 border-slate-200';
+    if (active === 0) return 'bg-rose-100 text-rose-700 border-rose-300';
+    if (active === total) return 'bg-emerald-100 text-emerald-700 border-emerald-300';
+    return 'bg-indigo-100 text-indigo-700 border-indigo-200';
+};
+
 const TC_STOP_WORDS = new Set([
     'tc', 'tcs', 'testcase', 'testcases', 'test', 'case', 'cases',
     'checklist', 'sheet', 'file', 'copy', 'of', 'on', 'the', 'and',
@@ -543,16 +550,15 @@ export default function App() {
 
     const [jiraIssueTypesList, setJiraIssueTypesList] = useState([]);
     const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState({});
-    const [isIssueTypeAccordionOpen, setIsIssueTypeAccordionOpen] = useState(false);
 
     const [jiraTagsList, setJiraTagsList] = useState([]);
     const [checkedJiraTagsMap, setCheckedJiraTagsMap] = useState({});
-    const [isTagAccordionOpen, setIsTagAccordionOpen] = useState(false);
     const [scannedJiraIssues, setScannedJiraIssues] = useState([]);
 
     const [jiraPrioritiesList, setJiraPrioritiesList] = useState([]);
     const [checkedPrioritiesMap, setCheckedPrioritiesMap] = useState({});
-    const [isPriorityAccordionOpen, setIsPriorityAccordionOpen] = useState(false);
+
+    const [activeJiraFilterTab, setActiveJiraFilterTab] = useState('statuses');
 
     const [jiraParents, setJiraParents] = useState([]);
     const [selectedParent, setSelectedParent] = useState('All');
@@ -574,7 +580,6 @@ export default function App() {
 
     const [outputReport, setOutputReport] = useState('');
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-    const [isAccordionOpen, setIsAccordionOpen] = useState(false);
     const [toasts, setToasts] = useState([]);
 
     const [formErrors, setFormErrors] = useState([]);
@@ -1751,6 +1756,12 @@ export default function App() {
         return sorted;
     }, [scannedJiraIssues, checkedJiraB, checkedIssueTypesMap, checkedPrioritiesMap, jiraTagsList]);
 
+    const statusPillList = Array.from(new Set(jiraStatuses.map(cleanStatusName)));
+    const activeStatusCount = statusPillList.filter(s => !!checkedJiraB[s]).length;
+    const activeIssueTypesCount = jiraIssueTypesList.filter(t => !!checkedIssueTypesMap[t]).length;
+    const activePrioritiesCount = jiraPrioritiesList.filter(p => !!checkedPrioritiesMap[p]).length;
+    const activeTagsCount = filteredJiraTagsList.filter(t => !!checkedJiraTagsMap[t]).length;
+
     const toggleAllIssueTypes = (selectAll) => {
         const newMap = {};
         jiraIssueTypesList.forEach(t => { newMap[t] = selectAll; });
@@ -1906,6 +1917,19 @@ export default function App() {
             errors.push("Target Task / [QC] Bugs List");
         }
 
+        if (statusPillList.length > 0 && activeStatusCount === 0) {
+            errors.push("Jira Statuses (at least 1)");
+        }
+        if (jiraIssueTypesList.length > 0 && activeIssueTypesCount === 0) {
+            errors.push("Worktypes (at least 1)");
+        }
+        if (jiraPrioritiesList.length > 0 && activePrioritiesCount === 0) {
+            errors.push("Priorities (at least 1)");
+        }
+        if (filteredJiraTagsList.length > 0 && activeTagsCount === 0) {
+            errors.push("Tags [Type] (at least 1)");
+        }
+
         setFormErrors(errors);
 
         if (errors.length > 0) {
@@ -1917,6 +1941,10 @@ export default function App() {
             else if (errors.includes("QC Team") && qcTeamRef.current) qcTeamRef.current.focus();
             else if (errors.includes("Game Version") && gameVersionRef.current) gameVersionRef.current.focus();
             else if (errors.includes("App Version") && appVersionRef.current) appVersionRef.current.focus();
+            else if (errors.includes("Jira Statuses (at least 1)")) setActiveJiraFilterTab('statuses');
+            else if (errors.includes("Worktypes (at least 1)")) setActiveJiraFilterTab('worktypes');
+            else if (errors.includes("Priorities (at least 1)")) setActiveJiraFilterTab('priorities');
+            else if (errors.includes("Tags [Type] (at least 1)")) setActiveJiraFilterTab('tags');
             return;
         }
 
@@ -2780,7 +2808,6 @@ export default function App() {
         }
     };
 
-    const statusPillList = Array.from(new Set(jiraStatuses.map(cleanStatusName)));
     const selectedScopesCount = scopesList.filter(s => !!checkedScopesMap[s]).length;
     const trimmedScopeInput = newScopeInput.trim();
     const scopeExists = scopesList.some(s => s.toLowerCase() === trimmedScopeInput.toLowerCase());
@@ -2788,10 +2815,6 @@ export default function App() {
     const filteredScopesList = trimmedScopeInput
         ? scopesList.filter(s => s.toLowerCase().includes(trimmedScopeInput.toLowerCase()))
         : scopesList;
-    const activeStatusCount = statusPillList.filter(s => !!checkedJiraB[s]).length;
-    const activeIssueTypesCount = jiraIssueTypesList.filter(t => !!checkedIssueTypesMap[t]).length;
-    const activePrioritiesCount = jiraPrioritiesList.filter(p => !!checkedPrioritiesMap[p]).length;
-    const activeTagsCount = filteredJiraTagsList.filter(t => !!checkedJiraTagsMap[t]).length;
     const boardOptions = availableBoards.map(b => ({ value: String(b.id), label: `${b.name} (${b.id})` }));
     const activeWorkspace = workspaces.find(ws => ws.id === jiraCloudId) || workspaces[0];
     const activeWorkspaceLabel = activeWorkspace ? `${activeWorkspace.name} (${extractDomain(activeWorkspace.url)})` : 'Select Workspace';
@@ -2800,6 +2823,13 @@ export default function App() {
         setActiveTabMode(mode);
         localStorage.setItem('qc_tool_mode', mode);
     };
+
+    const jiraFilterTabs = [
+        { id: 'statuses', label: 'Statuses', active: activeStatusCount, total: statusPillList.length },
+        { id: 'worktypes', label: 'Worktypes', active: activeIssueTypesCount, total: jiraIssueTypesList.length },
+        { id: 'priorities', label: 'Priorities', active: activePrioritiesCount, total: jiraPrioritiesList.length },
+        { id: 'tags', label: 'Tags', active: activeTagsCount, total: filteredJiraTagsList.length }
+    ];
 
     return (
         <div className="min-h-screen w-full bg-slate-100 text-slate-800 font-sans pb-20">
@@ -3365,21 +3395,29 @@ export default function App() {
 
                         <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2">
                             <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                    <span className="flex items-center gap-2">
-                                        <span>Jira Statuses</span>
-                                        {statusPillList.length > 0 && (
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                                                {activeStatusCount}/{statusPillList.length}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="text-slate-400 text-[10px]">{isAccordionOpen ? '▲' : '▼'}</span>
-                                </button>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-slate-200 bg-slate-100/70">
+                                    {jiraFilterTabs.map(tab => {
+                                        const isActive = activeJiraFilterTab === tab.id;
+                                        const badgeClass = getFilterBadgeClass(tab.active, tab.total);
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                onClick={() => setActiveJiraFilterTab(tab.id)}
+                                                className={`px-2 py-2 flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all border-b-2 ${isActive ? 'bg-white text-indigo-700 border-indigo-600' : 'text-slate-600 border-transparent hover:bg-white/60 hover:text-slate-800'}`}
+                                            >
+                                                <span className="truncate">{tab.label}</span>
+                                                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${badgeClass}`}>
+                                                    {tab.active}/{tab.total}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
 
-                                {isAccordionOpen && (
-                                    <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                        {statusPillList.length === 0 ? (
+                                <div className="p-2.5 bg-slate-50">
+                                    {activeJiraFilterTab === 'statuses' && (
+                                        statusPillList.length === 0 ? (
                                             <div className="p-2.5 text-center text-xs text-slate-400 italic">
                                                 Select a Studio and click <strong>↻ Sync</strong>.
                                             </div>
@@ -3445,130 +3483,106 @@ export default function App() {
                                                     })}
                                                 </div>
                                             </div>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-
-                            {jiraIssueTypesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Worktypes</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                                                {activeIssueTypesCount}/{jiraIssueTypesList.length}
-                                            </span>
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-
-                                    {isIssueTypeAccordionOpen && (
-                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                                                {jiraIssueTypesList.map(type => {
-                                                    const isChecked = !!checkedIssueTypesMap[type];
-                                                    return (
-                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            <span className="text-[10px] font-semibold">{type}</span>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
+                                        )
                                     )}
-                                </div>
-                            )}
 
-                            {jiraPrioritiesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Priorities</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                                                {activePrioritiesCount}/{jiraPrioritiesList.length}
-                                            </span>
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-
-                                    {isPriorityAccordionOpen && (
-                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
+                                    {activeJiraFilterTab === 'worktypes' && (
+                                        jiraIssueTypesList.length === 0 ? (
+                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
+                                                No worktypes loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
                                             </div>
-                                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                                                {jiraPrioritiesList.map(priority => {
-                                                    const isChecked = !!checkedPrioritiesMap[priority];
-                                                    return (
-                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            <span className="text-[10px] font-semibold">{priority}</span>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {jiraTagsList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Tags [Type]</span>
-                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                                                {activeTagsCount}/{filteredJiraTagsList.length}
-                                            </span>
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isTagAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-
-                                    {isTagAccordionOpen && (
-                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
+                                        ) : (
+                                            <div>
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            {filteredJiraTagsList.length === 0 ? (
-                                                <div className="p-2 text-center text-[11px] text-slate-400 italic">
-                                                    No tags match the selected Statuses, Worktypes, and Priorities.
-                                                </div>
-                                            ) : (
-                                                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                                                    {filteredJiraTagsList.map(tag => {
-                                                        const isChecked = !!checkedJiraTagsMap[tag];
+                                                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                                                    {jiraIssueTypesList.map(type => {
+                                                        const isChecked = !!checkedIssueTypesMap[type];
                                                         return (
-                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                                <span className="text-[10px] font-semibold">{tag}</span>
+                                                                <span className="text-[10px] font-semibold">{type}</span>
                                                             </div>
                                                         );
                                                     })}
                                                 </div>
-                                            )}
-                                        </div>
+                                            </div>
+                                        )
+                                    )}
+
+                                    {activeJiraFilterTab === 'priorities' && (
+                                        jiraPrioritiesList.length === 0 ? (
+                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
+                                                No priorities loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                                                    {jiraPrioritiesList.map(priority => {
+                                                        const isChecked = !!checkedPrioritiesMap[priority];
+                                                        return (
+                                                            <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                <span className="text-[10px] font-semibold">{priority}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )
+                                    )}
+
+                                    {activeJiraFilterTab === 'tags' && (
+                                        jiraTagsList.length === 0 ? (
+                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
+                                                No tags loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags [Type]</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
+                                                </div>
+                                                {filteredJiraTagsList.length === 0 ? (
+                                                    <div className="p-2 text-center text-[11px] text-slate-400 italic">
+                                                        No tags match the selected Statuses, Worktypes, and Priorities.
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                                                        {filteredJiraTagsList.map(tag => {
+                                                            const isChecked = !!checkedJiraTagsMap[tag];
+                                                            return (
+                                                                <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                    <span className="text-[10px] font-semibold">{tag}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )
                                     )}
                                 </div>
-                            )}
+                            </div>
                         </div>
                     </section>
                 </main>
