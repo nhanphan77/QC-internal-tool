@@ -26,6 +26,14 @@ const normalizeReportTag = (tag) => {
     return upper;
 };
 
+const extractAllTags = (summary) => {
+    if (!summary) return ['OTHERS'];
+    const matches = [...summary.matchAll(/\[([^\]]+)\]/g)]
+        .map(m => m[1].trim().toUpperCase())
+        .filter(Boolean);
+    return matches.length > 0 ? Array.from(new Set(matches)) : ['OTHERS'];
+};
+
 const formatColumnList = (cols) => {
     if (!cols || cols.length === 0) return '';
     if (cols.length === 1) return cols[0];
@@ -848,10 +856,9 @@ export default function App() {
             priority = priority.charAt(0).toUpperCase() + priority.slice(1).toLowerCase();
 
             const summary = iss.fields?.summary || '';
-            const match = summary.match(/\[([^\]]+)\]/);
-            const tag = match ? match[1].trim().toUpperCase() : 'OTHERS';
+            const tags = extractAllTags(summary);
 
-            return { status, issueType, priority, tag };
+            return { status, issueType, priority, tags };
         });
     };
 
@@ -894,7 +901,8 @@ export default function App() {
                     registerIssueTypes(Array.from(foundTypes));
                 }
 
-                const foundTags = new Set(metaList.map(m => m.tag));
+                const foundTags = new Set();
+                metaList.forEach(m => m.tags.forEach(t => foundTags.add(t)));
                 if (foundTags.size > 0) {
                     registerTags(Array.from(foundTags));
                 }
@@ -1678,7 +1686,7 @@ export default function App() {
                         const items = d.issues || d.values || [];
                         const meta = extractIssueMetadata(items);
                         collectedMeta.push(...meta);
-                        meta.forEach(m => tagSet.add(m.tag));
+                        meta.forEach(m => m.tags.forEach(t => tagSet.add(t)));
 
                         if (d.nextPageToken && items.length > 0) currentToken = d.nextPageToken;
                         else jHasMore = false;
@@ -1732,7 +1740,7 @@ export default function App() {
             const matchPriority = !!checkedPrioritiesMap[item.priority];
 
             if (matchStatus && matchType && matchPriority) {
-                validTags.add(item.tag);
+                item.tags.forEach(t => validTags.add(t));
             }
         });
 
@@ -2470,11 +2478,16 @@ export default function App() {
 
                     if (isValidStatus) {
                         const summary = issue.fields.summary || '';
-                        const bracketMatch = summary.match(/\[([^\]]+)\]/);
-                        const tag = bracketMatch ? bracketMatch[1].trim().toUpperCase() : 'OTHERS';
+                        const allTags = extractAllTags(summary);
 
-                        if (jiraTagsList.length > 0 && !checkedJiraTagsMap[tag]) {
-                            return;
+                        let tag = allTags[0];
+                        if (jiraTagsList.length > 0) {
+                            const matchedCheckedTags = allTags.filter(t => checkedJiraTagsMap[t]);
+                            if (matchedCheckedTags.length === 0) {
+                                return;
+                            }
+                            const scopeSet = new Set(scopesList.map(s => s.trim().toUpperCase()));
+                            tag = matchedCheckedTags.find(t => scopeSet.has(t)) || matchedCheckedTags[0];
                         }
 
                         let pName = (issue.fields.priority && issue.fields.priority.name) ? issue.fields.priority.name.trim() : 'Unknown';
