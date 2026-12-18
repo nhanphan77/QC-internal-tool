@@ -3497,13 +3497,13 @@ export default function App() {
                                                     <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
                                                 {jiraIssueTypesList.map(type => {
                                                     const isChecked = !!checkedIssueTypesMap[type];
                                                     return (
-                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                            <span className="text-[11px] font-semibold truncate">{type}</span>
+                                                        <div key={type} title={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
                                                             <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            <span className="text-[11px] font-semibold truncate">{type}</span>
                                                         </div>
                                                     );
                                                 })}
@@ -3535,13 +3535,13 @@ export default function App() {
                                                     <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
                                                 {jiraPrioritiesList.map(priority => {
                                                     const isChecked = !!checkedPrioritiesMap[priority];
                                                     return (
-                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                            <span className="text-[11px] font-semibold truncate">{priority}</span>
+                                                        <div key={priority} title={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
                                                             <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            <span className="text-[11px] font-semibold truncate">{priority}</span>
                                                         </div>
                                                     );
                                                 })}
@@ -3578,13 +3578,13 @@ export default function App() {
                                                     No tags match the selected Statuses, Worktypes, and Priorities.
                                                 </div>
                                             ) : (
-                                                <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                                <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
                                                     {filteredJiraTagsList.map(tag => {
                                                         const isChecked = !!checkedJiraTagsMap[tag];
                                                         return (
-                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                                <span className="text-[11px] font-semibold truncate">{tag}</span>
+                                                            <div key={tag} title={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
                                                                 <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                <span className="text-[11px] font-semibold truncate">{tag}</span>
                                                             </div>
                                                         );
                                                     })}
