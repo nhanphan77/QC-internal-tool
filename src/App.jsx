@@ -302,12 +302,6 @@ const rankFileMatches = (tcName, files) => {
         .sort((a, b) => b.score - a.score);
 };
 
-const findBestFileMatch = (tcName, files) => {
-    const ranked = rankFileMatches(tcName, files);
-    if (ranked.length === 0 || ranked[0].score <= 0) return '';
-    return ranked[0].file.id;
-};
-
 const findBestTabMatch = (tcName, tabs, fileName = '') => {
     if (!tabs || tabs.length === 0) return '';
     const nonChangelogTabs = tabs.filter(t => !isChangelogTab(t));
@@ -577,10 +571,11 @@ export default function App() {
     const [driveFolderFiles, setDriveFolderFiles] = useState([]);
     const [driveFileTabsMap, setDriveFileTabsMap] = useState({});
     const [isLoadingTcsMapping, setIsLoadingTcsMapping] = useState(false);
-    const [isTcMappingAccordionOpen, setIsTcMappingAccordionOpen] = useState(false);
+    const [isTcMappingModalOpen, setIsTcMappingModalOpen] = useState(false);
+    const [tcMappingFilter, setTcMappingFilter] = useState('all');
+    const [tcMappingSearch, setTcMappingSearch] = useState('');
 
     const [outputReport, setOutputReport] = useState('');
-    const [isPreviewOpen, setIsPreviewOpen] = useState(false);
     const [isAccordionOpen, setIsAccordionOpen] = useState(true);
     const [toasts, setToasts] = useState([]);
 
@@ -1519,7 +1514,7 @@ export default function App() {
             }
 
             const { resolved, files } = await resolveTcMappings(foundTcs, folderLink, token);
-            setIsTcMappingAccordionOpen(true);
+            setIsTcMappingModalOpen(true);
             hideLoadingToast();
             showToast(`Loaded ${resolved.length} TCs and ${files.length} files from Drive.`, 'success');
         } catch (err) {
@@ -1763,6 +1758,24 @@ export default function App() {
     const activeIssueTypesCount = jiraIssueTypesList.filter(t => !!checkedIssueTypesMap[t]).length;
     const activePrioritiesCount = jiraPrioritiesList.filter(p => !!checkedPrioritiesMap[p]).length;
     const activeTagsCount = filteredJiraTagsList.filter(t => !!checkedJiraTagsMap[t]).length;
+
+    const unmatchedTcsCount = inProgressTcs.filter(tc => !tc.selectedFileId || !tc.selectedTab).length;
+    const mappedTcsCount = inProgressTcs.length - unmatchedTcsCount;
+
+    const filteredModalTcs = useMemo(() => {
+        return inProgressTcs
+            .map((tc, originalIndex) => ({ tc, originalIndex }))
+            .filter(({ tc }) => {
+                if (tcMappingFilter === 'unmatched' && tc.selectedFileId && tc.selectedTab) {
+                    return false;
+                }
+                if (tcMappingSearch.trim()) {
+                    const q = tcMappingSearch.trim().toLowerCase();
+                    return tc.name.toLowerCase().includes(q) || tc.status.toLowerCase().includes(q);
+                }
+                return true;
+            });
+    }, [inProgressTcs, tcMappingFilter, tcMappingSearch]);
 
     const toggleAllIssueTypes = (selectAll) => {
         const newMap = {};
@@ -2176,7 +2189,8 @@ export default function App() {
                     }
 
                     if (hasUnmatched) {
-                        setIsTcMappingAccordionOpen(true);
+                        setTcMappingFilter('unmatched');
+                        setIsTcMappingModalOpen(true);
                     }
                 }
 
@@ -2827,7 +2841,7 @@ export default function App() {
     };
 
     return (
-        <div className="min-h-screen w-full bg-slate-100 text-slate-800 font-sans pb-20">
+        <div className="min-h-screen w-full bg-slate-100 text-slate-800 font-sans pb-10">
             <header className="sticky top-0 z-30 w-full bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-2 shadow-sm">
                 <div className="w-full flex flex-wrap justify-between items-center gap-3">
                     <div className="flex items-center gap-2.5">
@@ -2913,99 +2927,101 @@ export default function App() {
                 </div>
             </header>
 
-            <div className="w-full px-4 pt-3 flex flex-col gap-4">
-                <main className="w-full grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                            <div className="flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">1</span>
-                                <h2 className="text-xs font-bold text-slate-900">Data Sources</h2>
-                            </div>
-                            {activeTabMode === 'hierarchy' && (
-                                <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-md">Tree Mode</span>
-                            )}
-                        </div>
-
-                        <div className="flex flex-col gap-2.5">
-                            <div className="flex flex-col gap-1">
-                                <label className="text-[11px] font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-1.5">
-                                    <div className="flex-1 min-w-0">
-                                        <SearchableDropdown
-                                            ref={projectKeyRef}
-                                            options={availableProjects}
-                                            value={sheetName}
-                                            onChange={val => {
-                                                if (val !== sheetName) {
-                                                    setSelectedEpicKey([]);
-                                                    setEpicOptions([]);
-                                                    setSelectedTaskKey([]);
-                                                    setEpicTasksList([]);
-                                                    setSelectedParent('All');
-                                                    setJiraParents([]);
-                                                    setAvailableBoards([]);
-                                                    setSelectedBoardId('');
-                                                }
-                                                setSheetName(val);
-                                                setFormErrors(prev => prev.filter(err => err !== "Project Key"));
-                                            }}
-                                            placeholder="Select Project Key (e.g. STR)..."
-                                            isError={formErrors.includes("Project Key")}
-                                        />
-                                    </div>
-                                    <button type="button" onClick={handleLoadStatuses} className="px-2.5 h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1 shrink-0">
-                                        <span>↻ Sync</span>
-                                    </button>
+            <div className="w-full px-4 pt-4">
+                <main className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <div className="lg:col-span-7 flex flex-col gap-4">
+                        <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">1</span>
+                                    <h2 className="text-xs font-bold text-slate-900">Data Sources</h2>
                                 </div>
+                                {activeTabMode === 'hierarchy' && (
+                                    <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-md">Tree Mode</span>
+                                )}
                             </div>
 
-                            <div className="flex flex-col gap-1">
-                                <label className="text-[11px] font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-1.5 items-center">
-                                    <input
-                                        ref={boardIdRef}
-                                        type="text"
-                                        value={selectedBoardId}
-                                        onChange={e => {
-                                            const val = e.target.value;
-                                            setSelectedBoardId(val);
-                                            const matchedBoard = availableBoards.find(b => String(b.id) === val.trim());
-                                            if (matchedBoard?.name) {
-                                                setCustomReportName(matchedBoard.name);
-                                                setFormErrors(prev => prev.filter(err => err !== "Board ID" && err !== "Report Name"));
-                                            } else {
-                                                setFormErrors(prev => prev.filter(err => err !== "Board ID"));
-                                            }
-                                        }}
-                                        placeholder="Board ID..."
-                                        className={`w-28 shrink-0 h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
-                                    />
-                                    <div className="flex-1 min-w-0">
-                                        <SearchableDropdown
-                                            options={boardOptions}
-                                            value={boardOptions.some(b => b.value === String(selectedBoardId)) ? String(selectedBoardId) : ''}
-                                            onChange={val => {
-                                                if (val) {
-                                                    setSelectedBoardId(val);
-                                                    const matchedBoard = availableBoards.find(b => String(b.id) === String(val));
-                                                    if (matchedBoard?.name) {
-                                                        setCustomReportName(matchedBoard.name);
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Studio <span className="text-rose-500">*</span></label>
+                                    <div className="flex gap-1.5">
+                                        <div className="flex-1 min-w-0">
+                                            <SearchableDropdown
+                                                ref={projectKeyRef}
+                                                options={availableProjects}
+                                                value={sheetName}
+                                                onChange={val => {
+                                                    if (val !== sheetName) {
+                                                        setSelectedEpicKey([]);
+                                                        setEpicOptions([]);
+                                                        setSelectedTaskKey([]);
+                                                        setEpicTasksList([]);
+                                                        setSelectedParent('All');
+                                                        setJiraParents([]);
+                                                        setAvailableBoards([]);
+                                                        setSelectedBoardId('');
                                                     }
+                                                    setSheetName(val);
+                                                    setFormErrors(prev => prev.filter(err => err !== "Project Key"));
+                                                }}
+                                                placeholder="Select Project Key (e.g. STR)..."
+                                                isError={formErrors.includes("Project Key")}
+                                            />
+                                        </div>
+                                        <button type="button" onClick={handleLoadStatuses} className="px-2.5 h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1 shrink-0">
+                                            <span>↻ Sync</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Board ID <span className="text-rose-500">*</span></label>
+                                    <div className="flex gap-1.5 items-center">
+                                        <input
+                                            ref={boardIdRef}
+                                            type="text"
+                                            value={selectedBoardId}
+                                            onChange={e => {
+                                                const val = e.target.value;
+                                                setSelectedBoardId(val);
+                                                const matchedBoard = availableBoards.find(b => String(b.id) === val.trim());
+                                                if (matchedBoard?.name) {
+                                                    setCustomReportName(matchedBoard.name);
                                                     setFormErrors(prev => prev.filter(err => err !== "Board ID" && err !== "Report Name"));
+                                                } else {
+                                                    setFormErrors(prev => prev.filter(err => err !== "Board ID"));
                                                 }
                                             }}
-                                            placeholder={boardOptions.length > 0 ? "Select Board..." : "Select Board (Sync Studio)..."}
-                                            isError={formErrors.includes("Board ID")}
+                                            placeholder="Board ID..."
+                                            className={`w-24 shrink-0 h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Board ID") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 hover:border-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600'}`}
                                         />
+                                        <div className="flex-1 min-w-0">
+                                            <SearchableDropdown
+                                                options={boardOptions}
+                                                value={boardOptions.some(b => b.value === String(selectedBoardId)) ? String(selectedBoardId) : ''}
+                                                onChange={val => {
+                                                    if (val) {
+                                                        setSelectedBoardId(val);
+                                                        const matchedBoard = availableBoards.find(b => String(b.id) === String(val));
+                                                        if (matchedBoard?.name) {
+                                                            setCustomReportName(matchedBoard.name);
+                                                        }
+                                                        setFormErrors(prev => prev.filter(err => err !== "Board ID" && err !== "Report Name"));
+                                                    }
+                                                }}
+                                                placeholder={boardOptions.length > 0 ? "Select Board..." : "Select Board..."}
+                                                isError={formErrors.includes("Board ID")}
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
                             {activeTabMode === 'hierarchy' ? (
-                                <div className="flex flex-col gap-2 p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 bg-indigo-50/50 rounded-lg border border-indigo-100">
                                     <div className="flex flex-col gap-1">
                                         <div className="flex justify-between items-center">
-                                            <label className="text-[11px] font-bold text-indigo-900">Select Epic ( Game Id - TESTING )</label>
+                                            <label className="text-[11px] font-bold text-indigo-900">Select Epic (Game ID - TESTING)</label>
                                             {isLoadingEpics && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Syncing...</span>}
                                         </div>
                                         <SearchableDropdown
@@ -3019,7 +3035,7 @@ export default function App() {
 
                                     <div className="flex flex-col gap-1">
                                         <div className="flex justify-between items-center">
-                                            <label className="text-[11px] font-bold text-indigo-900">Select Task - ( [QC] Bug List )<span className="text-rose-500">*</span></label>
+                                            <label className="text-[11px] font-bold text-indigo-900">Select Task ([QC] Bug List) <span className="text-rose-500">*</span></label>
                                             {isLoadingTasks && <span className="text-[10px] text-indigo-600 animate-pulse font-semibold">Loading...</span>}
                                         </div>
                                         <SearchableDropdown
@@ -3044,118 +3060,78 @@ export default function App() {
                                     </select>
                                 </div>
                             )}
-                        </div>
 
-                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
-                            <div className="flex flex-col gap-1">
-                                <label className="text-[11px] font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-1.5">
-                                    <div className="flex-1 min-w-0">
-                                        <SearchableDropdown
-                                            isMulti={true}
-                                            ref={sheetTabNameRef}
-                                            options={availableSheetTabs.map(t => ({ value: t, label: t }))}
-                                            value={sheetTabName}
-                                            onChange={val => {
-                                                setSheetTabName(val);
-                                                setFormErrors(prev => prev.filter(err => err !== "Sheet Tab Name"));
-                                            }}
-                                            placeholder="Select Sheet Tab..."
-                                            isError={formErrors.includes("Sheet Tab Name")}
-                                        />
+                            <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Google Sheet Tab <span className="text-rose-500">*</span></label>
+                                    <div className="flex gap-1.5">
+                                        <div className="flex-1 min-w-0">
+                                            <SearchableDropdown
+                                                isMulti={true}
+                                                ref={sheetTabNameRef}
+                                                options={availableSheetTabs.map(t => ({ value: t, label: t }))}
+                                                value={sheetTabName}
+                                                onChange={val => {
+                                                    setSheetTabName(val);
+                                                    setFormErrors(prev => prev.filter(err => err !== "Sheet Tab Name"));
+                                                }}
+                                                placeholder="Select Sheet Tab..."
+                                                isError={formErrors.includes("Sheet Tab Name")}
+                                            />
+                                        </div>
+                                        <button type="button" onClick={handleLoadTabs} className="px-2.5 h-8 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg transition-all flex items-center justify-center shrink-0">
+                                            <span>↻ Load Tabs</span>
+                                        </button>
                                     </div>
-                                    <button type="button" onClick={handleLoadTabs} className="px-2.5 h-8 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg transition-all flex items-center justify-center shrink-0">
-                                        <span>↻ Load</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="bg-slate-50 border border-slate-200 rounded-lg">
-                                <div className="px-3 py-2 flex items-center justify-between gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsTcMappingAccordionOpen(!isTcMappingAccordionOpen)}
-                                        className="flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-indigo-700 transition-colors min-w-0"
-                                    >
-                                        <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
-                                        <span className="truncate">In Progress / Failed TCs</span>
-                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                                            {inProgressTcs.length}
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isTcMappingAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleLoadInProgressTcs}
-                                        disabled={isLoadingTcsMapping}
-                                        className="px-2 h-6 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded-md transition-all disabled:opacity-50 shrink-0"
-                                    >
-                                        {isLoadingTcsMapping ? "Loading..." : "↻ Load"}
-                                    </button>
                                 </div>
 
-                                {isTcMappingAccordionOpen && (
-                                    <div className="p-2.5 border-t border-slate-200 flex flex-col gap-2">
-                                        {inProgressTcs.length === 0 ? (
-                                            <div className="p-2.5 text-center text-[11px] text-slate-400 italic bg-white rounded-lg border border-dashed border-slate-200">
-                                                Auto-runs on <strong>Generate</strong>, or click <strong>↻ Load</strong> to adjust manually.
-                                            </div>
-                                        ) : (
-                                            inProgressTcs.map((tc, idx) => {
-                                                const isFailed = tc.status.toLowerCase().includes('fail');
-                                                const fileOptions = driveFolderFiles.map(f => ({ value: f.id, label: f.name }));
-                                                const tabOptions = (driveFileTabsMap[tc.selectedFileId] || []).map(t => ({ value: t, label: t }));
-                                                return (
-                                                    <div key={tc.id} className="p-2 bg-white border border-slate-200 rounded-lg flex flex-col gap-1.5">
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <span className="text-xs font-bold text-slate-800 break-words leading-snug" title={tc.name}>{tc.name}</span>
-                                                            <div className="flex items-center gap-1.5 shrink-0">
-                                                                <span className="text-[10px] font-bold text-slate-500">{tc.remaining}</span>
-                                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isFailed ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                                    {tc.status}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                        <div className="grid grid-cols-3 gap-1.5 items-start">
-                                                            <div className="col-span-2 flex flex-col gap-0.5 min-w-0">
-                                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">TC File</span>
-                                                                <SearchableDropdown
-                                                                    options={fileOptions}
-                                                                    value={tc.selectedFileId}
-                                                                    onChange={(val) => handleTcFileChange(idx, val)}
-                                                                    placeholder="Select File..."
-                                                                    wrapText={true}
-                                                                />
-                                                            </div>
-                                                            <div className="col-span-1 flex flex-col gap-0.5 min-w-0">
-                                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Sheet Tab</span>
-                                                                <SearchableDropdown
-                                                                    options={tabOptions}
-                                                                    value={tc.selectedTab}
-                                                                    onChange={(val) => handleTcTabChange(idx, val)}
-                                                                    placeholder={tc.selectedFileId ? "Tab..." : "File first..."}
-                                                                    wrapText={true}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })
+                                <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className={`w-2 h-2 rounded-full shrink-0 ${unmatchedTcsCount > 0 ? 'bg-rose-500' : (inProgressTcs.length > 0 ? 'bg-emerald-500' : 'bg-amber-500')}`}></span>
+                                        <span className="text-xs font-bold text-slate-700 truncate">In Progress / Failed TCs: {inProgressTcs.length}</span>
+                                        {inProgressTcs.length > 0 && (
+                                            unmatchedTcsCount > 0 ? (
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
+                                                    {unmatchedTcsCount} unmatched
+                                                </span>
+                                            ) : (
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
+                                                    All matched
+                                                </span>
+                                            )
                                         )}
                                     </div>
-                                )}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={handleLoadInProgressTcs}
+                                            disabled={isLoadingTcsMapping}
+                                            className="px-2.5 h-7 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold rounded-md transition-all disabled:opacity-50"
+                                        >
+                                            {isLoadingTcsMapping ? "Loading..." : "↻ Load"}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setTcMappingFilter('all');
+                                                setIsTcMappingModalOpen(true);
+                                            }}
+                                            className="px-2.5 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold rounded-md transition-all"
+                                        >
+                                            Edit ({inProgressTcs.length})
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                    </section>
+                        </section>
 
-                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
-                        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                            <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">2</span>
-                            <h2 className="text-xs font-bold text-slate-900">Report & Environments</h2>
-                        </div>
+                        <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                                <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">2</span>
+                                <h2 className="text-xs font-bold text-slate-900">Report & Environments</h2>
+                            </div>
 
-                        <div className="flex flex-col gap-2.5">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div className="flex flex-col gap-1">
                                     <label className="text-[11px] font-semibold text-slate-700">Game ID - Game Name <span className="text-rose-500">*</span></label>
                                     <input
@@ -3174,9 +3150,6 @@ export default function App() {
                                     <label className="text-[11px] font-semibold text-slate-700">Report Date</label>
                                     <input type="date" value={dateReport} onChange={e => setDateReport(e.target.value)} className="w-full h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div className="flex flex-col gap-1">
                                     <label className="text-[11px] font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
                                     <input
@@ -3195,11 +3168,6 @@ export default function App() {
                                     <label className="text-[11px] font-semibold text-slate-700">Testing Status</label>
                                     <input type="text" value={testingStatus} onChange={e => setTestingStatus(e.target.value)} placeholder="In-testing..." className="w-full h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
-                            </div>
-                        </div>
-
-                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
-                            <div className="grid grid-cols-2 gap-2">
                                 <div className="flex flex-col gap-1">
                                     <label className="text-[11px] font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
                                     <input
@@ -3214,14 +3182,13 @@ export default function App() {
                                         className={`h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Game Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
                                     />
                                 </div>
-
                                 <div className="flex flex-col gap-1">
                                     <label className="text-[11px] font-semibold text-slate-700">Version Date</label>
                                     <input type="date" value={dateGame} onChange={e => setDateGame(e.target.value)} className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-600" />
                                 </div>
                             </div>
 
-                            <div className="flex flex-col gap-1">
+                            <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
                                 <label className="text-[11px] font-semibold text-slate-700">Platforms & Links</label>
                                 <div className="flex flex-wrap gap-1.5">
                                     <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkWebapp ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Webapp</button>
@@ -3229,434 +3196,580 @@ export default function App() {
                                     <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkPreprod ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Preprod</button>
                                     <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${chkCustomIframe ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-slate-400'}`}>Custom Iframe</button>
                                 </div>
-                            </div>
 
-                            {(chkWebapp || chkApptek) && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                                    <div className="flex flex-col gap-1">
-                                        <label className="text-[11px] font-semibold text-slate-700">App Version <span className="text-rose-500">*</span></label>
-                                        <input
-                                            ref={appVersionRef}
-                                            type="text"
-                                            value={versionApp}
-                                            onChange={e => {
-                                                setVersionApp(e.target.value);
-                                                setFormErrors(prev => prev.filter(err => err !== "App Version"));
-                                            }}
-                                            placeholder="3.41.790"
-                                            className={`h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                                        />
+                                {(chkWebapp || chkApptek) && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-[11px] font-semibold text-slate-700">App Version <span className="text-rose-500">*</span></label>
+                                            <input
+                                                ref={appVersionRef}
+                                                type="text"
+                                                value={versionApp}
+                                                onChange={e => {
+                                                    setVersionApp(e.target.value);
+                                                    setFormErrors(prev => prev.filter(err => err !== "App Version"));
+                                                }}
+                                                placeholder="3.41.790"
+                                                className={`h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none transition-colors ${formErrors.includes("App Version") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                            />
+                                        </div>
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-[11px] font-semibold text-slate-700">Webapp / App Link or ID</label>
+                                            <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Server number (e.g. 8) or URL..." className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
+                                        </div>
                                     </div>
+                                )}
+
+                                {chkPreprod && (
                                     <div className="flex flex-col gap-1">
-                                        <label className="text-[11px] font-semibold text-slate-700">Webapp / App Link or ID</label>
-                                        <input type="text" value={linkShared} onChange={e => setLinkShared(e.target.value)} placeholder="Server number (e.g. 8) or URL..." className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600" />
-                                    </div>
-                                </div>
-                            )}
-
-                            {chkPreprod && (
-                                <div className="flex flex-col gap-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">Preprod Link</label>
-                                    <textarea
-                                        value={linkPreprod}
-                                        onChange={e => setLinkPreprod(e.target.value)}
-                                        ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                        placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..."
-                                        rows="2"
-                                        className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
-                                    />
-                                </div>
-                            )}
-
-                            {chkCustomIframe && (
-                                <div className="flex flex-col gap-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">Custom Iframes</label>
-                                    <textarea
-                                        value={customIframesData}
-                                        onChange={e => setCustomIframesData(e.target.value)}
-                                        ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                        placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..."
-                                        rows="2"
-                                        className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
-                                    />
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-1.5">
-                            <div className="flex justify-between items-center">
-                                <label className="text-[11px] font-semibold text-slate-700">Custom Notes</label>
-                                <button type="button" onClick={handleAddNote} className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
-                            </div>
-                            {customNotesData.length === 0 ? (
-                                <p className="text-[11px] text-slate-400 italic">No custom notes added.</p>
-                            ) : (
-                                customNotesData.map((noteText, idx) => (
-                                    <div key={idx} className="flex gap-1.5 items-start">
+                                        <label className="text-[11px] font-semibold text-slate-700">Preprod Link</label>
                                         <textarea
-                                            value={noteText}
-                                            onChange={e => handleNoteChange(idx, e.target.value)}
+                                            value={linkPreprod}
+                                            onChange={e => setLinkPreprod(e.target.value)}
                                             ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
-                                            placeholder="Custom notes..."
+                                            placeholder="Preprod - Custom:&#10;KM: https://...&#10;EN: https://..."
                                             rows="2"
-                                            className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                            className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
                                         />
-                                        <button type="button" onClick={() => handleNoteDelete(idx)} className="p-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all mt-0.5">
-                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                        </button>
                                     </div>
-                                ))
-                            )}
-                        </div>
-                    </section>
+                                )}
 
-                    <section className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                            <div className="flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">3</span>
-                                <h2 className="text-xs font-bold text-slate-900">Scope & Jira Filters</h2>
+                                {chkCustomIframe && (
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-[11px] font-semibold text-slate-700">Custom Iframes</label>
+                                        <textarea
+                                            value={customIframesData}
+                                            onChange={e => setCustomIframesData(e.target.value)}
+                                            ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
+                                            placeholder="Iframe - Custom Staging:&#10;KM: https://...&#10;EN: https://..."
+                                            rows="2"
+                                            className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                        />
+                                    </div>
+                                )}
                             </div>
-                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${selectedScopesCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-600'}`}>
-                                {selectedScopesCount} scopes
-                            </span>
-                        </div>
 
-                        <div className="flex flex-col gap-2">
-                            <div className="flex justify-between items-center">
-                                <label className="text-[11px] font-semibold text-slate-700">Scope of Testing <span className="text-rose-500">*</span></label>
-                                <div className="flex gap-2 text-[11px]">
-                                    <button type="button" onClick={() => toggleAllScopes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                    <span className="text-slate-300">|</span>
-                                    <button type="button" onClick={() => toggleAllScopes(false)} className="text-slate-500 hover:underline">None</button>
+                            <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5">
+                                <div className="flex justify-between items-center">
+                                    <label className="text-[11px] font-semibold text-slate-700">Custom Notes</label>
+                                    <button type="button" onClick={handleAddNote} className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">+ Add Note</button>
                                 </div>
+                                {customNotesData.length === 0 ? (
+                                    <p className="text-[11px] text-slate-400 italic">No custom notes added.</p>
+                                ) : (
+                                    customNotesData.map((noteText, idx) => (
+                                        <div key={idx} className="flex gap-1.5 items-start">
+                                            <textarea
+                                                value={noteText}
+                                                onChange={e => handleNoteChange(idx, e.target.value)}
+                                                ref={el => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
+                                                placeholder="Custom notes..."
+                                                rows="2"
+                                                className="flex-1 p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600 overflow-hidden resize-none"
+                                            />
+                                            <button type="button" onClick={() => handleNoteDelete(idx)} className="p-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all mt-0.5">
+                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                            </button>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </section>
+
+                        <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">3</span>
+                                    <h2 className="text-xs font-bold text-slate-900">Scope & Jira Filters</h2>
+                                </div>
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${selectedScopesCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-600'}`}>
+                                    {selectedScopesCount} scopes selected
+                                </span>
                             </div>
 
-                            <div className="flex gap-1.5">
-                                <div className="relative flex-1 min-w-0">
-                                    <input
-                                        type="text"
-                                        value={newScopeInput}
-                                        onChange={e => setNewScopeInput(e.target.value)}
-                                        onKeyDown={e => e.key === 'Enter' && canAddScope && handleAddScope()}
-                                        placeholder="Search or add custom scope..."
-                                        className="w-full h-8 pl-2.5 pr-7 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600"
-                                    />
-                                    {newScopeInput && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setNewScopeInput('')}
-                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[11px]"
-                                        >
-                                            ✕
-                                        </button>
+                            <div className="flex flex-col gap-2">
+                                <div className="flex justify-between items-center">
+                                    <label className="text-[11px] font-semibold text-slate-700">Scope of Testing <span className="text-rose-500">*</span></label>
+                                    <div className="flex gap-2 text-[11px]">
+                                        <button type="button" onClick={() => toggleAllScopes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                        <span className="text-slate-300">|</span>
+                                        <button type="button" onClick={() => toggleAllScopes(false)} className="text-slate-500 hover:underline">None</button>
+                                    </div>
+                                </div>
+
+                                <div className="flex gap-1.5">
+                                    <div className="relative flex-1 min-w-0">
+                                        <input
+                                            type="text"
+                                            value={newScopeInput}
+                                            onChange={e => setNewScopeInput(e.target.value)}
+                                            onKeyDown={e => e.key === 'Enter' && canAddScope && handleAddScope()}
+                                            placeholder="Search or add custom scope..."
+                                            className="w-full h-8 pl-2.5 pr-7 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-600"
+                                        />
+                                        {newScopeInput && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setNewScopeInput('')}
+                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[11px]"
+                                            >
+                                                ✕
+                                            </button>
+                                        )}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleAddScope}
+                                        disabled={!canAddScope}
+                                        className={`px-2.5 h-8 text-xs font-bold rounded-lg border transition-all shrink-0 ${canAddScope ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm' : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'}`}
+                                    >
+                                        + Add
+                                    </button>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                    {filteredScopesList.length > 0 ? filteredScopesList.map(scope => {
+                                        const isChecked = !!checkedScopesMap[scope];
+                                        return (
+                                            <div
+                                                key={scope}
+                                                title={scope}
+                                                onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))}
+                                                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}
+                                            >
+                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                <span>{scope}</span>
+                                                {!DEFAULT_SCOPES.includes(scope) && (
+                                                    <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 ml-0.5">✕</button>
+                                                )}
+                                            </div>
+                                        );
+                                    }) : (
+                                        <div className="w-full py-2.5 text-center text-[11px] text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                                            No matching scope found. Click <strong>+ Add</strong> to create &quot;{trimmedScopeInput}&quot;.
+                                        </div>
                                     )}
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={handleAddScope}
-                                    disabled={!canAddScope}
-                                    className={`px-2.5 h-8 text-xs font-bold rounded-lg border transition-all shrink-0 ${canAddScope ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm' : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'}`}
-                                >
-                                    + Add
-                                </button>
                             </div>
 
-                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
-                                {filteredScopesList.length > 0 ? filteredScopesList.map(scope => {
-                                    const isChecked = !!checkedScopesMap[scope];
-                                    return (
-                                        <div
-                                            key={scope}
-                                            title={scope}
-                                            onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))}
-                                            className={`group flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'}`}
-                                        >
-                                            <span className="flex items-center gap-1.5 min-w-0">
-                                                <span className={`w-3 h-3 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                <span className="truncate">{scope}</span>
-                                            </span>
-                                            {!DEFAULT_SCOPES.includes(scope) && (
-                                                <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteScope(scope); }} className="text-slate-400 hover:text-rose-500 shrink-0">✕</button>
+                            <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Jira Statuses</span>
+                                            {statusPillList.length > 0 && (
+                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeStatusCount, statusPillList.length)}`}>
+                                                    {activeStatusCount}/{statusPillList.length}
+                                                </span>
                                             )}
-                                        </div>
-                                    );
-                                }) : (
-                                    <div className="col-span-2 xl:col-span-3 py-2.5 text-center text-[11px] text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">
-                                        No matching scope found. Click <strong>+ Add</strong> to create &quot;{trimmedScopeInput}&quot;.
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2">
-                            <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                    <span className="flex items-center gap-2">
-                                        <span>Jira Statuses</span>
-                                        {statusPillList.length > 0 && (
-                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeStatusCount, statusPillList.length)}`}>
-                                                {activeStatusCount}/{statusPillList.length}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="text-slate-400 text-[10px]">{isAccordionOpen ? '▲' : '▼'}</span>
-                                </button>
-
-                                {isAccordionOpen && (
-                                    <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                        {statusPillList.length === 0 ? (
-                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
-                                                Select a Studio and click <strong>↻ Sync</strong>.
-                                            </div>
-                                        ) : (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                                <div className="flex flex-col gap-1">
-                                                    <div className="flex justify-between items-center">
-                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Count</span>
-                                                        <div className="flex gap-1 text-[9px]">
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                            <span className="text-slate-300">|</span>
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
-                                                        </div>
-                                                    </div>
-                                                    {statusPillList.map(s => {
-                                                        const isChecked = !!checkedJiraB[s];
-                                                        return (
-                                                            <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-
-                                                <div className="flex flex-col gap-1">
-                                                    <div className="flex justify-between items-center">
-                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Unverified</span>
-                                                        <div className="flex gap-1 text-[9px]">
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', true)} className="text-amber-600 hover:underline font-bold">All</button>
-                                                            <span className="text-slate-300">|</span>
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', false)} className="text-slate-500 hover:underline">None</button>
-                                                        </div>
-                                                    </div>
-                                                    {statusPillList.map(s => {
-                                                        const isChecked = !!checkedJiraUnverified[s];
-                                                        return (
-                                                            <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-
-                                                <div className="flex flex-col gap-1">
-                                                    <div className="flex justify-between items-center">
-                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Pending</span>
-                                                        <div className="flex gap-1 text-[9px]">
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                            <span className="text-slate-300">|</span>
-                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', false)} className="text-slate-500 hover:underline">None</button>
-                                                        </div>
-                                                    </div>
-                                                    {statusPillList.map(s => {
-                                                        const isChecked = !!checkedJiraPending[s];
-                                                        return (
-                                                            <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
-                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
-                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-
-                            {jiraIssueTypesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Worktypes</span>
-                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeIssueTypesCount, jiraIssueTypesList.length)}`}>
-                                                {activeIssueTypesCount}/{jiraIssueTypesList.length}
-                                            </span>
                                         </span>
-                                        <span className="text-slate-400 text-[10px]">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
+                                        <span className="text-slate-400 text-[10px]">{isAccordionOpen ? '▲' : '▼'}</span>
                                     </button>
 
-                                    {isIssueTypeAccordionOpen && (
+                                    {isAccordionOpen && (
                                         <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
-                                                {jiraIssueTypesList.map(type => {
-                                                    const isChecked = !!checkedIssueTypesMap[type];
-                                                    return (
-                                                        <div key={type} title={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
-                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            <span className="text-[11px] font-semibold truncate">{type}</span>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {jiraPrioritiesList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Priorities</span>
-                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activePrioritiesCount, jiraPrioritiesList.length)}`}>
-                                                {activePrioritiesCount}/{jiraPrioritiesList.length}
-                                            </span>
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-
-                                    {isPriorityAccordionOpen && (
-                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
-                                                {jiraPrioritiesList.map(priority => {
-                                                    const isChecked = !!checkedPrioritiesMap[priority];
-                                                    return (
-                                                        <div key={priority} title={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
-                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                            <span className="text-[11px] font-semibold truncate">{priority}</span>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {jiraTagsList.length > 0 && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
-                                        <span className="flex items-center gap-2">
-                                            <span>Tags [Type]</span>
-                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeTagsCount, filteredJiraTagsList.length)}`}>
-                                                {activeTagsCount}/{filteredJiraTagsList.length}
-                                            </span>
-                                        </span>
-                                        <span className="text-slate-400 text-[10px]">{isTagAccordionOpen ? '▲' : '▼'}</span>
-                                    </button>
-
-                                    {isTagAccordionOpen && (
-                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
-                                            <div className="flex justify-between items-center mb-1.5">
-                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
-                                                <div className="flex gap-1 text-[9px]">
-                                                    <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                    <span className="text-slate-300">|</span>
-                                                    <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
-                                                </div>
-                                            </div>
-                                            {filteredJiraTagsList.length === 0 ? (
-                                                <div className="p-2 text-center text-[11px] text-slate-400 italic">
-                                                    No tags match the selected Statuses, Worktypes, and Priorities.
+                                            {statusPillList.length === 0 ? (
+                                                <div className="p-2.5 text-center text-xs text-slate-400 italic">
+                                                    Select a Studio and click <strong>↻ Sync</strong>.
                                                 </div>
                                             ) : (
-                                                <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
-                                                    {filteredJiraTagsList.map(tag => {
-                                                        const isChecked = !!checkedJiraTagsMap[tag];
-                                                        return (
-                                                            <div key={tag} title={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
-                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                                <span className="text-[11px] font-semibold truncate">{tag}</span>
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                                    <div className="flex flex-col gap-1">
+                                                        <div className="flex justify-between items-center">
+                                                            <span className="text-[10px] font-bold text-slate-500 uppercase">Count</span>
+                                                            <div className="flex gap-1 text-[9px]">
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('B', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                                <span className="text-slate-300">|</span>
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
                                                             </div>
-                                                        );
-                                                    })}
+                                                        </div>
+                                                        {statusPillList.map(s => {
+                                                            const isChecked = !!checkedJiraB[s];
+                                                            return (
+                                                                <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                    <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    <div className="flex flex-col gap-1">
+                                                        <div className="flex justify-between items-center">
+                                                            <span className="text-[10px] font-bold text-slate-500 uppercase">Unverified</span>
+                                                            <div className="flex gap-1 text-[9px]">
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('Unverified', true)} className="text-amber-600 hover:underline font-bold">All</button>
+                                                                <span className="text-slate-300">|</span>
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('Unverified', false)} className="text-slate-500 hover:underline">None</button>
+                                                            </div>
+                                                        </div>
+                                                        {statusPillList.map(s => {
+                                                            const isChecked = !!checkedJiraUnverified[s];
+                                                            return (
+                                                                <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                    <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    <div className="flex flex-col gap-1">
+                                                        <div className="flex justify-between items-center">
+                                                            <span className="text-[10px] font-bold text-slate-500 uppercase">Pending</span>
+                                                            <div className="flex gap-1 text-[9px]">
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('Pending', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                                <span className="text-slate-300">|</span>
+                                                                <button type="button" onClick={() => toggleAllJiraCategory('Pending', false)} className="text-slate-500 hover:underline">None</button>
+                                                            </div>
+                                                        </div>
+                                                        {statusPillList.map(s => {
+                                                            const isChecked = !!checkedJiraPending[s];
+                                                            return (
+                                                                <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                    <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
                                                 </div>
                                             )}
                                         </div>
                                     )}
                                 </div>
-                            )}
+
+                                {jiraIssueTypesList.length > 0 && (
+                                    <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                        <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                            <span className="flex items-center gap-2">
+                                                <span>Worktypes</span>
+                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeIssueTypesCount, jiraIssueTypesList.length)}`}>
+                                                    {activeIssueTypesCount}/{jiraIssueTypesList.length}
+                                                </span>
+                                            </span>
+                                            <span className="text-slate-400 text-[10px]">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
+                                        </button>
+
+                                        {isIssueTypeAccordionOpen && (
+                                            <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {jiraIssueTypesList.map(type => {
+                                                        const isChecked = !!checkedIssueTypesMap[type];
+                                                        return (
+                                                            <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                <span className="text-[11px] font-semibold">{type}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {jiraPrioritiesList.length > 0 && (
+                                    <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                        <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                            <span className="flex items-center gap-2">
+                                                <span>Priorities</span>
+                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activePrioritiesCount, jiraPrioritiesList.length)}`}>
+                                                    {activePrioritiesCount}/{jiraPrioritiesList.length}
+                                                </span>
+                                            </span>
+                                            <span className="text-slate-400 text-[10px]">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
+                                        </button>
+
+                                        {isPriorityAccordionOpen && (
+                                            <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {jiraPrioritiesList.map(priority => {
+                                                        const isChecked = !!checkedPrioritiesMap[priority];
+                                                        return (
+                                                            <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                <span className="text-[11px] font-semibold">{priority}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {jiraTagsList.length > 0 && (
+                                    <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                        <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                            <span className="flex items-center gap-2">
+                                                <span>Tags [Type]</span>
+                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeTagsCount, filteredJiraTagsList.length)}`}>
+                                                    {activeTagsCount}/{filteredJiraTagsList.length}
+                                                </span>
+                                            </span>
+                                            <span className="text-slate-400 text-[10px]">{isTagAccordionOpen ? '▲' : '▼'}</span>
+                                        </button>
+
+                                        {isTagAccordionOpen && (
+                                            <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
+                                                    <div className="flex gap-1 text-[9px]">
+                                                        <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                        <span className="text-slate-300">|</span>
+                                                        <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
+                                                    </div>
+                                                </div>
+                                                {filteredJiraTagsList.length === 0 ? (
+                                                    <div className="p-2 text-center text-[11px] text-slate-400 italic">
+                                                        No tags match the selected Statuses, Worktypes, and Priorities.
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {filteredJiraTagsList.map(tag => {
+                                                            const isChecked = !!checkedJiraTagsMap[tag];
+                                                            return (
+                                                                <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                                                                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                                    <span className="text-[11px] font-semibold">{tag}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+                    </div>
+
+                    <aside className="lg:col-span-5 lg:sticky lg:top-16">
+                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden h-[calc(100vh-5.5rem)]">
+                            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${outputReport ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
+                                    <h2 className="text-xs font-bold text-slate-900 truncate">Live Report Preview</h2>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={handleGenerate}
+                                        disabled={isGenerating}
+                                        className="px-3.5 h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                                    >
+                                        {isGenerating ? (
+                                            <>
+                                                <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                                </svg>
+                                                <span>Generating...</span>
+                                            </>
+                                        ) : (
+                                            <span>Generate Report</span>
+                                        )}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={executeCopy}
+                                        disabled={!outputReport}
+                                        className="px-3 h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all disabled:opacity-40 disabled:bg-slate-200 disabled:text-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                                    >
+                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                                        </svg>
+                                        <span>Copy Report</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="p-4 overflow-y-auto flex-1 bg-slate-50/40">
+                                {outputReport ? (
+                                    <pre className="text-slate-800 font-mono text-xs whitespace-pre-wrap leading-relaxed select-text">
+                                        {outputReport}
+                                    </pre>
+                                ) : (
+                                    <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                                        <svg className="w-10 h-10 mb-3 text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                        </svg>
+                                        <p className="text-xs font-bold text-slate-500">No Report Generated Yet</p>
+                                        <p className="text-[11px] mt-1 max-w-xs">
+                                            Fill in the configuration on the left and click <strong>Generate Report</strong> to preview your formatted QC report here.
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                    </section>
+                    </aside>
                 </main>
             </div>
 
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
-                <div className="bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 rounded-xl p-1.5 shadow-2xl flex items-center justify-center gap-2">
-                    <button
-                        type="button"
-                        onClick={handleGenerate}
-                        disabled={isGenerating}
-                        className="w-36 h-9 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                        {isGenerating ? (
-                            <>
-                                <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                                <span>Generating...</span>
-                            </>
-                        ) : (
-                            <span>Generate Report</span>
-                        )}
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setIsPreviewOpen(true)}
-                        disabled={!outputReport}
-                        className="w-24 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-all disabled:opacity-40 flex items-center justify-center whitespace-nowrap"
-                    >
-                        Preview
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={executeCopy}
-                        disabled={!outputReport}
-                        className="w-24 h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all disabled:opacity-40 disabled:bg-slate-200 disabled:text-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                        </svg>
-                        <span>Copy</span>
-                    </button>
-                </div>
-            </div>
-
-            {isPreviewOpen && (
+            {isTcMappingModalOpen && (
                 <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-                        <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-                            <h3 className="text-sm font-bold text-slate-800">Generated Report Preview</h3>
-                            <button type="button" onClick={() => setIsPreviewOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition-all">✕</button>
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[85vh] flex flex-col overflow-hidden">
+                        <div className="px-5 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+                            <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
+                                </div>
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-sm font-bold text-slate-900">In Progress / Failed TCs Mapping ({inProgressTcs.length})</h3>
+                                        {unmatchedTcsCount > 0 && (
+                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                                                {unmatchedTcsCount} unmatched
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500">Review and map test cases to their corresponding Google Spreadsheet file and tab to fetch detailed percentage progress.</p>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => setIsTcMappingModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 transition-all">✕</button>
                         </div>
-                        <div className="p-6 overflow-y-auto flex-1 bg-slate-50 text-slate-800 font-mono text-xs whitespace-pre-wrap leading-relaxed select-text">
-                            {outputReport}
+
+                        <div className="px-5 py-3 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200">
+                                    <button
+                                        type="button"
+                                        onClick={() => setTcMappingFilter('all')}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all ${tcMappingFilter === 'all' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                                    >
+                                        All TCs ({inProgressTcs.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setTcMappingFilter('unmatched')}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 ${tcMappingFilter === 'unmatched' ? 'bg-white text-rose-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                                    >
+                                        <span>Unmatched only</span>
+                                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-100 text-rose-700">{unmatchedTcsCount}</span>
+                                    </button>
+                                </div>
+
+                                <input
+                                    type="text"
+                                    value={tcMappingSearch}
+                                    onChange={e => setTcMappingSearch(e.target.value)}
+                                    placeholder="Search test cases..."
+                                    className="h-8 w-56 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500"
+                                />
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-medium text-slate-400">
+                                    Showing {filteredModalTcs.length} of {inProgressTcs.length} test cases
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={handleLoadInProgressTcs}
+                                    disabled={isLoadingTcsMapping}
+                                    className="px-2.5 h-8 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg transition-all disabled:opacity-50"
+                                >
+                                    {isLoadingTcsMapping ? "Loading..." : "↻ Reload"}
+                                </button>
+                            </div>
                         </div>
-                        <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3 bg-slate-50">
-                            <button type="button" onClick={() => { executeCopy(); setIsPreviewOpen(false); }} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5">
-                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
-                                <span>Copy to Clipboard</span>
+
+                        <div className="p-5 overflow-y-auto flex-1 bg-slate-50/50">
+                            {inProgressTcs.length === 0 ? (
+                                <div className="py-12 text-center text-xs text-slate-400 italic bg-white rounded-xl border border-dashed border-slate-200">
+                                    No In Progress or Failed test cases loaded yet. Click <strong>↻ Reload</strong> or run <strong>Generate Report</strong>.
+                                </div>
+                            ) : filteredModalTcs.length === 0 ? (
+                                <div className="py-12 text-center text-xs text-slate-400 italic bg-white rounded-xl border border-dashed border-slate-200">
+                                    No test cases match the current filter.
+                                </div>
+                            ) : (
+                                <div className="bg-white border border-slate-200 rounded-xl overflow-visible">
+                                    <div className="grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wide rounded-t-xl">
+                                        <div className="col-span-4">Test Case Name</div>
+                                        <div className="col-span-1 text-center">Remaining</div>
+                                        <div className="col-span-1 text-center">Status</div>
+                                        <div className="col-span-4">TC File</div>
+                                        <div className="col-span-2">Sheet Tab</div>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                        {filteredModalTcs.map(({ tc, originalIndex }) => {
+                                            const isFailed = tc.status.toLowerCase().includes('fail');
+                                            const isUnmatched = !tc.selectedFileId || !tc.selectedTab;
+                                            const fileOptions = driveFolderFiles.map(f => ({ value: f.id, label: f.name }));
+                                            const tabOptions = (driveFileTabsMap[tc.selectedFileId] || []).map(t => ({ value: t, label: t }));
+                                            return (
+                                                <div
+                                                    key={tc.id}
+                                                    className={`grid grid-cols-12 gap-3 px-4 py-2.5 items-center transition-colors ${isUnmatched ? 'bg-rose-50/60' : 'hover:bg-slate-50/70'}`}
+                                                >
+                                                    <div className="col-span-4 text-xs font-semibold text-slate-800 break-words leading-snug">
+                                                        {tc.name}
+                                                    </div>
+                                                    <div className="col-span-1 text-center text-xs font-bold text-slate-600">
+                                                        {tc.remaining}
+                                                    </div>
+                                                    <div className="col-span-1 text-center">
+                                                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${isFailed ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                            {tc.status}
+                                                        </span>
+                                                    </div>
+                                                    <div className="col-span-4 min-w-0">
+                                                        <SearchableDropdown
+                                                            options={fileOptions}
+                                                            value={tc.selectedFileId}
+                                                            onChange={(val) => handleTcFileChange(originalIndex, val)}
+                                                            placeholder="Select File..."
+                                                            isError={!tc.selectedFileId}
+                                                            wrapText={true}
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-2 min-w-0">
+                                                        <SearchableDropdown
+                                                            options={tabOptions}
+                                                            value={tc.selectedTab}
+                                                            onChange={(val) => handleTcTabChange(originalIndex, val)}
+                                                            placeholder={tc.selectedFileId ? "Select Tab..." : "File first..."}
+                                                            isError={Boolean(tc.selectedFileId) && !tc.selectedTab}
+                                                            wrapText={true}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between bg-slate-50">
+                            <span className="text-xs font-semibold text-slate-600">
+                                {mappedTcsCount} of {inProgressTcs.length} test cases successfully mapped.
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setIsTcMappingModalOpen(false)}
+                                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+                            >
+                                Done
                             </button>
                         </div>
                     </div>
