@@ -50,7 +50,7 @@ const extractDomain = (url) => {
 };
 
 const getFilterBadgeClass = (active, total) => {
-    if (total === 0) return 'bg-slate-100 text-slate-400 border-slate-200';
+    if (total === 0) return 'bg-white text-slate-400 border-slate-200';
     if (active === 0) return 'bg-rose-100 text-rose-700 border-rose-300';
     if (active === total) return 'bg-emerald-100 text-emerald-700 border-emerald-300';
     return 'bg-indigo-100 text-indigo-700 border-indigo-200';
@@ -550,15 +550,16 @@ export default function App() {
 
     const [jiraIssueTypesList, setJiraIssueTypesList] = useState([]);
     const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState({});
+    const [isIssueTypeAccordionOpen, setIsIssueTypeAccordionOpen] = useState(true);
 
     const [jiraTagsList, setJiraTagsList] = useState([]);
     const [checkedJiraTagsMap, setCheckedJiraTagsMap] = useState({});
+    const [isTagAccordionOpen, setIsTagAccordionOpen] = useState(true);
     const [scannedJiraIssues, setScannedJiraIssues] = useState([]);
 
     const [jiraPrioritiesList, setJiraPrioritiesList] = useState([]);
     const [checkedPrioritiesMap, setCheckedPrioritiesMap] = useState({});
-
-    const [activeJiraFilterTab, setActiveJiraFilterTab] = useState('statuses');
+    const [isPriorityAccordionOpen, setIsPriorityAccordionOpen] = useState(true);
 
     const [jiraParents, setJiraParents] = useState([]);
     const [selectedParent, setSelectedParent] = useState('All');
@@ -580,6 +581,7 @@ export default function App() {
 
     const [outputReport, setOutputReport] = useState('');
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+    const [isAccordionOpen, setIsAccordionOpen] = useState(true);
     const [toasts, setToasts] = useState([]);
 
     const [formErrors, setFormErrors] = useState([]);
@@ -1919,15 +1921,19 @@ export default function App() {
 
         if (statusPillList.length > 0 && activeStatusCount === 0) {
             errors.push("Jira Statuses (at least 1)");
+            setIsAccordionOpen(true);
         }
         if (jiraIssueTypesList.length > 0 && activeIssueTypesCount === 0) {
             errors.push("Worktypes (at least 1)");
+            setIsIssueTypeAccordionOpen(true);
         }
         if (jiraPrioritiesList.length > 0 && activePrioritiesCount === 0) {
             errors.push("Priorities (at least 1)");
+            setIsPriorityAccordionOpen(true);
         }
         if (filteredJiraTagsList.length > 0 && activeTagsCount === 0) {
             errors.push("Tags [Type] (at least 1)");
+            setIsTagAccordionOpen(true);
         }
 
         setFormErrors(errors);
@@ -1941,10 +1947,6 @@ export default function App() {
             else if (errors.includes("QC Team") && qcTeamRef.current) qcTeamRef.current.focus();
             else if (errors.includes("Game Version") && gameVersionRef.current) gameVersionRef.current.focus();
             else if (errors.includes("App Version") && appVersionRef.current) appVersionRef.current.focus();
-            else if (errors.includes("Jira Statuses (at least 1)")) setActiveJiraFilterTab('statuses');
-            else if (errors.includes("Worktypes (at least 1)")) setActiveJiraFilterTab('worktypes');
-            else if (errors.includes("Priorities (at least 1)")) setActiveJiraFilterTab('priorities');
-            else if (errors.includes("Tags [Type] (at least 1)")) setActiveJiraFilterTab('tags');
             return;
         }
 
@@ -2824,13 +2826,6 @@ export default function App() {
         localStorage.setItem('qc_tool_mode', mode);
     };
 
-    const jiraFilterTabs = [
-        { id: 'statuses', label: 'Statuses', active: activeStatusCount, total: statusPillList.length },
-        { id: 'worktypes', label: 'Worktypes', active: activeIssueTypesCount, total: jiraIssueTypesList.length },
-        { id: 'priorities', label: 'Priorities', active: activePrioritiesCount, total: jiraPrioritiesList.length },
-        { id: 'tags', label: 'Tags', active: activeTagsCount, total: filteredJiraTagsList.length }
-    ];
-
     return (
         <div className="min-h-screen w-full bg-slate-100 text-slate-800 font-sans pb-20">
             <header className="sticky top-0 z-30 w-full bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-2 shadow-sm">
@@ -3393,236 +3388,212 @@ export default function App() {
                             </div>
                         </div>
 
-                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5">
-                            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                                <div className="p-1.5 bg-slate-100/80 border-b border-slate-200 grid grid-cols-4 gap-1">
-                                    {jiraFilterTabs.map(tab => {
-                                        const isActive = activeJiraFilterTab === tab.id;
-                                        const badgeClass = getFilterBadgeClass(tab.active, tab.total);
-                                        return (
-                                            <button
-                                                key={tab.id}
-                                                type="button"
-                                                onClick={() => setActiveJiraFilterTab(tab.id)}
-                                                className={`px-1.5 py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all ${isActive ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'}`}
-                                            >
-                                                <span className="truncate">{tab.label}</span>
-                                                <span className={`text-[9px] font-bold px-1.5 rounded-full border ${badgeClass}`}>
-                                                    {tab.active}/{tab.total}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2">
+                            <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                <button type="button" onClick={() => setIsAccordionOpen(!isAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                    <span className="flex items-center gap-2">
+                                        <span>Jira Statuses</span>
+                                        {statusPillList.length > 0 && (
+                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeStatusCount, statusPillList.length)}`}>
+                                                {activeStatusCount}/{statusPillList.length}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span className="text-slate-400 text-[10px]">{isAccordionOpen ? '▲' : '▼'}</span>
+                                </button>
 
-                                <div className="p-2.5 bg-white">
-                                    {activeJiraFilterTab === 'statuses' && (
-                                        statusPillList.length === 0 ? (
-                                            <div className="py-4 text-center text-xs text-slate-400 italic">
+                                {isAccordionOpen && (
+                                    <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                        {statusPillList.length === 0 ? (
+                                            <div className="p-2.5 text-center text-xs text-slate-400 italic">
                                                 Select a Studio and click <strong>↻ Sync</strong>.
                                             </div>
                                         ) : (
-                                            <div className="border border-slate-200 rounded-lg overflow-hidden">
-                                                <table className="w-full text-left border-collapse">
-                                                    <thead>
-                                                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
-                                                            <th className="py-1.5 px-2.5">Status</th>
-                                                            <th className="py-1.5 px-1 text-center w-14">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => toggleAllJiraCategory('B', activeStatusCount < statusPillList.length)}
-                                                                    className="hover:text-indigo-600 transition-colors"
-                                                                    title="Toggle All Count"
-                                                                >
-                                                                    Count
-                                                                </button>
-                                                            </th>
-                                                            <th className="py-1.5 px-1 text-center w-14">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const count = statusPillList.filter(s => !!checkedJiraUnverified[s]).length;
-                                                                        toggleAllJiraCategory('Unverified', count < statusPillList.length);
-                                                                    }}
-                                                                    className="hover:text-amber-600 transition-colors"
-                                                                    title="Toggle All Unverified"
-                                                                >
-                                                                    Unver.
-                                                                </button>
-                                                            </th>
-                                                            <th className="py-1.5 px-1 text-center w-14">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const count = statusPillList.filter(s => !!checkedJiraPending[s]).length;
-                                                                        toggleAllJiraCategory('Pending', count < statusPillList.length);
-                                                                    }}
-                                                                    className="hover:text-indigo-600 transition-colors"
-                                                                    title="Toggle All Pending"
-                                                                >
-                                                                    Pend.
-                                                                </button>
-                                                            </th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="divide-y divide-slate-100">
-                                                        {statusPillList.map(s => {
-                                                            const isB = !!checkedJiraB[s];
-                                                            const isU = !!checkedJiraUnverified[s];
-                                                            const isP = !!checkedJiraPending[s];
-                                                            return (
-                                                                <tr key={s} className="hover:bg-slate-50/80 transition-colors">
-                                                                    <td className="py-1.5 px-2.5 text-[11px] font-semibold text-slate-700 truncate max-w-[140px]" title={s}>
-                                                                        {s}
-                                                                    </td>
-                                                                    <td className="py-1.5 px-1 text-center">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isB }))}
-                                                                            className={`w-4 h-4 mx-auto rounded border flex items-center justify-center text-[9px] font-bold transition-all ${isB ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 hover:border-indigo-400'}`}
-                                                                        >
-                                                                            {isB ? '✓' : ''}
-                                                                        </button>
-                                                                    </td>
-                                                                    <td className="py-1.5 px-1 text-center">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isU }))}
-                                                                            className={`w-4 h-4 mx-auto rounded border flex items-center justify-center text-[9px] font-bold transition-all ${isU ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 hover:border-amber-400'}`}
-                                                                        >
-                                                                            {isU ? '✓' : ''}
-                                                                        </button>
-                                                                    </td>
-                                                                    <td className="py-1.5 px-1 text-center">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isP }))}
-                                                                            className={`w-4 h-4 mx-auto rounded border flex items-center justify-center text-[9px] font-bold transition-all ${isP ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 hover:border-indigo-400'}`}
-                                                                        >
-                                                                            {isP ? '✓' : ''}
-                                                                        </button>
-                                                                    </td>
-                                                                </tr>
-                                                            );
-                                                        })}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )
-                                    )}
-
-                                    {activeJiraFilterTab === 'worktypes' && (
-                                        jiraIssueTypesList.length === 0 ? (
-                                            <div className="py-4 text-center text-xs text-slate-400 italic">
-                                                No worktypes loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
-                                            </div>
-                                        ) : (
-                                            <div className="flex flex-col gap-2">
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Worktypes</span>
-                                                    <div className="flex gap-1.5 text-[10px]">
-                                                        <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                        <span className="text-slate-300">|</span>
-                                                        <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                <div className="flex flex-col gap-1">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Count</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('B', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
-                                                    {jiraIssueTypesList.map(type => {
-                                                        const isChecked = !!checkedIssueTypesMap[type];
+                                                    {statusPillList.map(s => {
+                                                        const isChecked = !!checkedJiraB[s];
                                                         return (
-                                                            <div
-                                                                key={type}
-                                                                title={type}
-                                                                onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))}
-                                                                className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:border-slate-300'}`}
-                                                            >
-                                                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                                <span className="text-[11px] font-semibold truncate">{type}</span>
+                                                            <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <div className="flex flex-col gap-1">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Unverified</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', true)} className="text-amber-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Unverified', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
+                                                    </div>
+                                                    {statusPillList.map(s => {
+                                                        const isChecked = !!checkedJiraUnverified[s];
+                                                        return (
+                                                            <div key={s} onClick={() => setCheckedJiraUnverified(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <div className="flex flex-col gap-1">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-bold text-slate-500 uppercase">Pending</span>
+                                                        <div className="flex gap-1 text-[9px]">
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                            <span className="text-slate-300">|</span>
+                                                            <button type="button" onClick={() => toggleAllJiraCategory('Pending', false)} className="text-slate-500 hover:underline">None</button>
+                                                        </div>
+                                                    </div>
+                                                    {statusPillList.map(s => {
+                                                        const isChecked = !!checkedJiraPending[s];
+                                                        return (
+                                                            <div key={s} onClick={() => setCheckedJiraPending(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[10px] font-semibold truncate">{s}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
                                                             </div>
                                                         );
                                                     })}
                                                 </div>
                                             </div>
-                                        )
-                                    )}
+                                        )}
+                                    </div>
+                                )}
+                            </div>
 
-                                    {activeJiraFilterTab === 'priorities' && (
-                                        jiraPrioritiesList.length === 0 ? (
-                                            <div className="py-4 text-center text-xs text-slate-400 italic">
-                                                No priorities loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
-                                            </div>
-                                        ) : (
-                                            <div className="flex flex-col gap-2">
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
-                                                    <div className="flex gap-1.5 text-[10px]">
-                                                        <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                        <span className="text-slate-300">|</span>
-                                                        <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
-                                                    {jiraPrioritiesList.map(priority => {
-                                                        const isChecked = !!checkedPrioritiesMap[priority];
-                                                        return (
-                                                            <div
-                                                                key={priority}
-                                                                title={priority}
-                                                                onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))}
-                                                                className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:border-slate-300'}`}
-                                                            >
-                                                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                                <span className="text-[11px] font-semibold truncate">{priority}</span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        )
-                                    )}
+                            {jiraIssueTypesList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsIssueTypeAccordionOpen(!isIssueTypeAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Worktypes</span>
+                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeIssueTypesCount, jiraIssueTypesList.length)}`}>
+                                                {activeIssueTypesCount}/{jiraIssueTypesList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isIssueTypeAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
 
-                                    {activeJiraFilterTab === 'tags' && (
-                                        jiraTagsList.length === 0 ? (
-                                            <div className="py-4 text-center text-xs text-slate-400 italic">
-                                                No tags loaded yet. Select a Studio and click <strong>↻ Sync</strong>.
-                                            </div>
-                                        ) : (
-                                            <div className="flex flex-col gap-2">
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags [Type]</span>
-                                                    <div className="flex gap-1.5 text-[10px]">
-                                                        <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
-                                                        <span className="text-slate-300">|</span>
-                                                        <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
-                                                    </div>
+                                    {isIssueTypeAccordionOpen && (
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Types</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllIssueTypes(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllIssueTypes(false)} className="text-slate-500 hover:underline">None</button>
                                                 </div>
-                                                {filteredJiraTagsList.length === 0 ? (
-                                                    <div className="py-3 text-center text-[11px] text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">
-                                                        No tags match the selected Statuses, Worktypes, and Priorities.
-                                                    </div>
-                                                ) : (
-                                                    <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
-                                                        {filteredJiraTagsList.map(tag => {
-                                                            const isChecked = !!checkedJiraTagsMap[tag];
-                                                            return (
-                                                                <div
-                                                                    key={tag}
-                                                                    title={tag}
-                                                                    onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))}
-                                                                    className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:border-slate-300'}`}
-                                                                >
-                                                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
-                                                                    <span className="text-[11px] font-semibold truncate">{tag}</span>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
                                             </div>
-                                        )
+                                            <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                                {jiraIssueTypesList.map(type => {
+                                                    const isChecked = !!checkedIssueTypesMap[type];
+                                                    return (
+                                                        <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <span className="text-[11px] font-semibold truncate">{type}</span>
+                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
-                            </div>
+                            )}
+
+                            {jiraPrioritiesList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsPriorityAccordionOpen(!isPriorityAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Priorities</span>
+                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activePrioritiesCount, jiraPrioritiesList.length)}`}>
+                                                {activePrioritiesCount}/{jiraPrioritiesList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isPriorityAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+
+                                    {isPriorityAccordionOpen && (
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Priorities</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllPriorities(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllPriorities(false)} className="text-slate-500 hover:underline">None</button>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                                {jiraPrioritiesList.map(priority => {
+                                                    const isChecked = !!checkedPrioritiesMap[priority];
+                                                    return (
+                                                        <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                            <span className="text-[11px] font-semibold truncate">{priority}</span>
+                                                            <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {jiraTagsList.length > 0 && (
+                                <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                                    <button type="button" onClick={() => setIsTagAccordionOpen(!isTagAccordionOpen)} className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all">
+                                        <span className="flex items-center gap-2">
+                                            <span>Tags [Type]</span>
+                                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${getFilterBadgeClass(activeTagsCount, filteredJiraTagsList.length)}`}>
+                                                {activeTagsCount}/{filteredJiraTagsList.length}
+                                            </span>
+                                        </span>
+                                        <span className="text-slate-400 text-[10px]">{isTagAccordionOpen ? '▲' : '▼'}</span>
+                                    </button>
+
+                                    {isTagAccordionOpen && (
+                                        <div className="p-2.5 border-t border-slate-200 bg-slate-50">
+                                            <div className="flex justify-between items-center mb-1.5">
+                                                <span className="text-[10px] font-bold text-slate-500 uppercase">Include Tags</span>
+                                                <div className="flex gap-1 text-[9px]">
+                                                    <button type="button" onClick={() => toggleAllJiraTags(true)} className="text-indigo-600 hover:underline font-bold">All</button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button type="button" onClick={() => toggleAllJiraTags(false)} className="text-slate-500 hover:underline">None</button>
+                                                </div>
+                                            </div>
+                                            {filteredJiraTagsList.length === 0 ? (
+                                                <div className="p-2 text-center text-[11px] text-slate-400 italic">
+                                                    No tags match the selected Statuses, Worktypes, and Priorities.
+                                                </div>
+                                            ) : (
+                                                <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                                                    {filteredJiraTagsList.map(tag => {
+                                                        const isChecked = !!checkedJiraTagsMap[tag];
+                                                        return (
+                                                            <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`w-full px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 cursor-pointer transition-all ${isChecked ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                                                <span className="text-[11px] font-semibold truncate">{tag}</span>
+                                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300'}`}>{isChecked ? '✓' : ''}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </section>
                 </main>
