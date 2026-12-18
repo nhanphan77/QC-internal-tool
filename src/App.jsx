@@ -890,24 +890,23 @@ export default function App() {
         setCheckedJiraPending(initFalse);
     };
 
-    const registerTags = (newTags) => {
-        if (!newTags || newTags.length === 0) return;
-        const formatted = Array.from(new Set(newTags.map(t => t.trim().toUpperCase()).filter(Boolean)));
-        setJiraTagsList(prev => {
-            let combined = Array.from(new Set([...prev, ...formatted])).sort();
-            if (combined.includes('OTHERS')) {
-                combined = ['OTHERS', ...combined.filter(t => t !== 'OTHERS')];
-            }
-            return combined;
+    const registerTags = (newTags, replace = false) => {
+    const formatted = Array.from(new Set((newTags || []).map(t => t.trim().toUpperCase()).filter(Boolean)));
+    setJiraTagsList(prev => {
+        let combined = replace ? formatted.sort() : Array.from(new Set([...prev, ...formatted])).sort();
+        if (combined.includes('OTHERS')) {
+            combined = ['OTHERS', ...combined.filter(t => t !== 'OTHERS')];
+        }
+        return combined;
+    });
+    setCheckedJiraTagsMap(prev => {
+        const next = { ...prev };
+        formatted.forEach(t => {
+            if (next[t] === undefined) next[t] = false;
         });
-        setCheckedJiraTagsMap(prev => {
-            const next = { ...prev };
-            formatted.forEach(t => {
-                if (next[t] === undefined) next[t] = false;
-            });
-            return next;
-        });
-    };
+        return next;
+    });
+};
 
     const extractIssueMetadata = (items) => {
         return items.map(iss => {
@@ -924,14 +923,25 @@ export default function App() {
     };
 
     const syncSubTaskMetadata = async (taskKeys) => {
-        if (!taskKeys || taskKeys.length === 0 || !jiraCloudId) return;
-        try {
-            const keysJql = taskKeys.map(k => `"${k}"`).join(',');
+    if (!taskKeys || taskKeys.length === 0 || !jiraCloudId) {
+        setScannedJiraIssues([]);
+        setJiraTagsList([]);
+        return;
+    }
+    try {
+        const keysJql = taskKeys.map(k => `"${k}"`).join(',');
+        let allItems = [];
+        let jHasMore = true;
+        let currentToken = null;
+
+        while (jHasMore) {
             const payload = {
                 jql: `parent in (${keysJql})`,
-                maxResults: 150,
+                maxResults: 100,
                 fields: ["status", "summary", "priority", "issuetype"]
             };
+            if (currentToken) payload.nextPageToken = currentToken;
+
             const res = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -941,37 +951,36 @@ export default function App() {
             if (res.ok) {
                 const data = await res.json();
                 const items = data.issues || data.values || [];
-                const metaList = extractIssueMetadata(items);
-                setScannedJiraIssues(metaList);
-
-                const foundStatuses = items.map(iss => iss.fields?.status?.name).filter(Boolean);
-                if (foundStatuses.length > 0) {
-                    registerStatusesToFilters(foundStatuses);
-                }
-
-                const foundPriorities = items.map(iss => iss.fields?.priority?.name).filter(Boolean);
-                if (foundPriorities.length > 0) {
-                    registerPriorities(foundPriorities);
-                }
-
-                const foundTypes = new Set();
-                items.forEach(iss => {
-                    if (iss.fields?.issuetype?.name) foundTypes.add(iss.fields.issuetype.name);
-                });
-                if (foundTypes.size > 0) {
-                    registerIssueTypes(Array.from(foundTypes));
-                }
-
-                const foundTags = new Set();
-                metaList.forEach(m => m.tags.forEach(t => foundTags.add(t)));
-                if (foundTags.size > 0) {
-                    registerTags(Array.from(foundTags));
-                }
+                allItems.push(...items);
+                if (data.nextPageToken && items.length > 0) currentToken = data.nextPageToken;
+                else jHasMore = false;
+            } else {
+                jHasMore = false;
             }
-        } catch (e) {
-            console.warn("Could not scan sub-task metadata:", e);
         }
-    };
+
+        const metaList = extractIssueMetadata(allItems);
+        setScannedJiraIssues(metaList);
+
+        const foundStatuses = allItems.map(iss => iss.fields?.status?.name).filter(Boolean);
+        if (foundStatuses.length > 0) registerStatusesToFilters(foundStatuses);
+
+        const foundPriorities = allItems.map(iss => iss.fields?.priority?.name).filter(Boolean);
+        if (foundPriorities.length > 0) registerPriorities(foundPriorities);
+
+        const foundTypes = new Set();
+        allItems.forEach(iss => {
+            if (iss.fields?.issuetype?.name) foundTypes.add(iss.fields.issuetype.name);
+        });
+        if (foundTypes.size > 0) registerIssueTypes(Array.from(foundTypes));
+
+        const foundTags = new Set();
+        metaList.forEach(m => m.tags.forEach(t => foundTags.add(t)));
+        registerTags(Array.from(foundTags), true);
+    } catch (e) {
+        console.warn("Could not scan sub-task metadata:", e);
+    }
+};
 
     const syncEpicsForProject = async (projectKey) => {
         if (!jiraToken || !jiraCloudId || !projectKey) return;
@@ -1655,50 +1664,12 @@ export default function App() {
                 }
             }
 
-            try {
-                let tagSet = new Set();
-                let collectedMeta = [];
-                let jHasMore = true;
-                let currentToken = null;
-                const keysStr = keys.map(k => `"${k}"`).join(',');
-                const tagJql = `project in (${keysStr}) ORDER BY created DESC`;
-
-                while (jHasMore) {
-                    const payload = {
-                        jql: tagJql,
-                        maxResults: 100,
-                        fields: ["summary", "status", "priority", "issuetype"]
-                    };
-                    if (currentToken) payload.nextPageToken = currentToken;
-
-                    const tRes = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-
-                    if (tRes.ok) {
-                        const d = await tRes.json();
-                        const items = d.issues || d.values || [];
-                        const meta = extractIssueMetadata(items);
-                        collectedMeta.push(...meta);
-                        meta.forEach(m => m.tags.forEach(t => tagSet.add(t)));
-
-                        if (d.nextPageToken && items.length > 0) currentToken = d.nextPageToken;
-                        else jHasMore = false;
-                    } else {
-                        jHasMore = false;
-                    }
-                }
-
-                setScannedJiraIssues(collectedMeta);
-
-                if (tagSet.size > 0) {
-                    registerTags(Array.from(tagSet));
-                }
-            } catch (e) {
-                console.error("Error while loading tags:", e);
-            }
+            if (selectedTaskKey && selectedTaskKey.length > 0) {
+    await syncSubTaskMetadata(selectedTaskKey);
+} else {
+    setScannedJiraIssues([]);
+    setJiraTagsList([]);
+}
 
             if (issueTypeSet.size > 0) {
                 registerIssueTypes(Array.from(issueTypeSet));
