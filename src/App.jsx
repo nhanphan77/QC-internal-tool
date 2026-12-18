@@ -71,6 +71,15 @@ const assembleReport = (sections) => {
     return out.trim().replace(/\.00%/g, '%');
 };
 
+const getSavedSessionState = () => {
+    try {
+        const raw = localStorage.getItem('last_session_state');
+        return raw ? JSON.parse(raw) : {};
+    } catch {
+        return {};
+    }
+};
+
 const TC_STOP_WORDS = new Set([
     'tc', 'tcs', 'testcase', 'testcases', 'test', 'case', 'cases',
     'checklist', 'sheet', 'file', 'copy', 'of', 'on', 'the', 'and',
@@ -512,8 +521,10 @@ const fetchBoardIdByProject = async (jiraCloudId, projectKey, fetchWithAuth) => 
 };
 
 export default function App() {
+    const initialSession = useMemo(() => getSavedSessionState(), []);
+
     const [availableProjects, setAvailableProjects] = useState([]);
-    const [availableSheetTabs, setAvailableSheetTabs] = useState([]);
+    const [availableSheetTabs, setAvailableSheetTabs] = useState(() => Array.isArray(initialSession.availableSheetTabs) ? initialSession.availableSheetTabs : []);
     const [workspaces, setWorkspaces] = useState(() => JSON.parse(localStorage.getItem('jira_workspaces')) || []);
     const [jiraToken, setJiraToken] = useState(() => localStorage.getItem('jira_access_token') || null);
     const [jiraRefreshToken, setJiraRefreshToken] = useState(() => localStorage.getItem('jira_refresh_token') || null);
@@ -523,67 +534,89 @@ export default function App() {
     const [authTrigger, setAuthTrigger] = useState(0);
     const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
 
-    const [sheetName, setSheetName] = useState('');
-    const [sheetTabName, setSheetTabName] = useState([]);
-    const [dateReport, setDateReport] = useState('');
-    const [customReportName, setCustomReportName] = useState('');
-    const [qcNames, setQcNames] = useState('');
-    const [testingStatus, setTestingStatus] = useState('In-testing');
+    const [sheetName, setSheetName] = useState(() => initialSession.sheetName || '');
+    const [sheetTabName, setSheetTabName] = useState(() => {
+        if (!initialSession.sheetTabName) return [];
+        return Array.isArray(initialSession.sheetTabName) ? initialSession.sheetTabName : [initialSession.sheetTabName].filter(Boolean);
+    });
+    const [dateReport, setDateReport] = useState(() => initialSession.dateReport || '');
+    const [customReportName, setCustomReportName] = useState(() => initialSession.customReportName || '');
+    const [qcNames, setQcNames] = useState(() => initialSession.qcNames || '');
+    const [testingStatus, setTestingStatus] = useState(() => initialSession.testingStatus !== undefined ? initialSession.testingStatus : 'In-testing');
 
-    const [versionGame, setVersionGame] = useState('');
-    const [dateGame, setDateGame] = useState('');
-    const [versionApp, setVersionApp] = useState('');
-    const [dateApp, setDateApp] = useState('');
+    const [versionGame, setVersionGame] = useState(() => initialSession.versionGame || '');
+    const [dateGame, setDateGame] = useState(() => initialSession.dateGame || '');
+    const [versionApp, setVersionApp] = useState(() => initialSession.versionApp || '');
+    const [dateApp, setDateApp] = useState(() => initialSession.dateApp || '');
 
-    const [chkWebapp, setChkWebapp] = useState(false);
-    const [chkApptek, setChkApptek] = useState(false);
-    const [chkPreprod, setChkPreprod] = useState(false);
-    const [chkCustomIframe, setChkCustomIframe] = useState(false);
-    const [linkShared, setLinkShared] = useState('');
-    const [linkPreprod, setLinkPreprod] = useState('');
+    const [chkWebapp, setChkWebapp] = useState(() => !!initialSession.chkWebapp);
+    const [chkApptek, setChkApptek] = useState(() => !!initialSession.chkApptek);
+    const [chkPreprod, setChkPreprod] = useState(() => !!initialSession.chkPreprod);
+    const [chkCustomIframe, setChkCustomIframe] = useState(() => !!initialSession.chkCustomIframe);
+    const [linkShared, setLinkShared] = useState(() => initialSession.linkShared || '');
+    const [linkPreprod, setLinkPreprod] = useState(() => initialSession.linkPreprod || '');
 
-    const [chkCustomNote, setChkCustomNote] = useState(false);
-    const [customNotesData, setCustomNotesData] = useState([]);
-    const [customIframesData, setCustomIframesData] = useState('');
+    const [chkCustomNote, setChkCustomNote] = useState(() => !!initialSession.chkCustomNote);
+    const [customNotesData, setCustomNotesData] = useState(() => Array.isArray(initialSession.customNotes) ? initialSession.customNotes : []);
+    const [customIframesData, setCustomIframesData] = useState(() => {
+        if (initialSession.customIframesData === undefined) return '';
+        return Array.isArray(initialSession.customIframesData) ? initialSession.customIframesData.join('\n') : initialSession.customIframesData;
+    });
 
-    const [scopesList, setScopesList] = useState(() => sortScopes(DEFAULT_SCOPES));
-    const [checkedScopesMap, setCheckedScopesMap] = useState({});
+    const [scopesList, setScopesList] = useState(() => {
+        if (Array.isArray(initialSession.scopesList)) {
+            return sortScopes(Array.from(new Set([...DEFAULT_SCOPES, ...initialSession.scopesList.map(s => s.trim()).filter(Boolean)])));
+        }
+        return sortScopes(DEFAULT_SCOPES);
+    });
+    const [checkedScopesMap, setCheckedScopesMap] = useState(() => {
+        if (initialSession.checkedScopes) return initialSession.checkedScopes;
+        const initMap = {};
+        DEFAULT_SCOPES.forEach(s => { initMap[s] = false; });
+        return initMap;
+    });
     const [newScopeInput, setNewScopeInput] = useState('');
 
-    const [jiraStatuses, setJiraStatuses] = useState([]);
-    const [checkedJiraB, setCheckedJiraB] = useState({});
-    const [checkedJiraUnverified, setCheckedJiraUnverified] = useState({});
-    const [checkedJiraPending, setCheckedJiraPending] = useState({});
+    const [jiraStatuses, setJiraStatuses] = useState(() => Array.isArray(initialSession.jiraStatusesList) ? Array.from(new Set(initialSession.jiraStatusesList.map(cleanStatusName))) : []);
+    const [checkedJiraB, setCheckedJiraB] = useState(() => initialSession.checkedJiraStatuses_B || {});
+    const [checkedJiraUnverified, setCheckedJiraUnverified] = useState(() => initialSession.checkedJiraStatuses_Unverified || {});
+    const [checkedJiraPending, setCheckedJiraPending] = useState(() => initialSession.checkedJiraStatuses_Pending || {});
 
-    const [jiraIssueTypesList, setJiraIssueTypesList] = useState([]);
-    const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState({});
+    const [jiraIssueTypesList, setJiraIssueTypesList] = useState(() => Array.isArray(initialSession.jiraIssueTypesList) ? initialSession.jiraIssueTypesList : []);
+    const [checkedIssueTypesMap, setCheckedIssueTypesMap] = useState(() => initialSession.checkedIssueTypesMap || {});
 
-    const [jiraTagsList, setJiraTagsList] = useState([]);
-    const [checkedJiraTagsMap, setCheckedJiraTagsMap] = useState({});
-    const [scannedJiraIssues, setScannedJiraIssues] = useState([]);
+    const [jiraTagsList, setJiraTagsList] = useState(() => Array.isArray(initialSession.jiraTagsList) ? initialSession.jiraTagsList : []);
+    const [checkedJiraTagsMap, setCheckedJiraTagsMap] = useState(() => initialSession.checkedJiraTagsMap || {});
+    const [scannedJiraIssues, setScannedJiraIssues] = useState(() => Array.isArray(initialSession.scannedJiraIssues) ? initialSession.scannedJiraIssues : []);
 
-    const [jiraPrioritiesList, setJiraPrioritiesList] = useState([]);
-    const [checkedPrioritiesMap, setCheckedPrioritiesMap] = useState({});
+    const [jiraPrioritiesList, setJiraPrioritiesList] = useState(() => Array.isArray(initialSession.jiraPrioritiesList) ? initialSession.jiraPrioritiesList : []);
+    const [checkedPrioritiesMap, setCheckedPrioritiesMap] = useState(() => initialSession.checkedPrioritiesMap || {});
 
-    const [availableBoards, setAvailableBoards] = useState([]);
-    const [selectedBoardId, setSelectedBoardId] = useState('');
+    const [availableBoards, setAvailableBoards] = useState(() => Array.isArray(initialSession.availableBoards) ? initialSession.availableBoards : []);
+    const [selectedBoardId, setSelectedBoardId] = useState(() => initialSession.selectedBoardId || '');
 
-    const [epicOptions, setEpicOptions] = useState([]);
-    const [selectedEpicKey, setSelectedEpicKey] = useState([]);
-    const [epicTasksList, setEpicTasksList] = useState([]);
-    const [selectedTaskKey, setSelectedTaskKey] = useState([]);
+    const [epicOptions, setEpicOptions] = useState(() => Array.isArray(initialSession.epicOptions) ? initialSession.epicOptions : []);
+    const [selectedEpicKey, setSelectedEpicKey] = useState(() => {
+        if (!initialSession.selectedEpicKey) return [];
+        return Array.isArray(initialSession.selectedEpicKey) ? initialSession.selectedEpicKey : [initialSession.selectedEpicKey].filter(Boolean);
+    });
+    const [epicTasksList, setEpicTasksList] = useState(() => Array.isArray(initialSession.epicTasksList) ? initialSession.epicTasksList : []);
+    const [selectedTaskKey, setSelectedTaskKey] = useState(() => {
+        if (!initialSession.selectedTaskKey) return [];
+        return Array.isArray(initialSession.selectedTaskKey) ? initialSession.selectedTaskKey : [initialSession.selectedTaskKey].filter(Boolean);
+    });
     const [isLoadingEpics, setIsLoadingEpics] = useState(false);
     const [isLoadingTasks, setIsLoadingTasks] = useState(false);
 
-    const [inProgressTcs, setInProgressTcs] = useState([]);
-    const [driveFolderFiles, setDriveFolderFiles] = useState([]);
-    const [driveFileTabsMap, setDriveFileTabsMap] = useState({});
+    const [inProgressTcs, setInProgressTcs] = useState(() => Array.isArray(initialSession.inProgressTcs) ? initialSession.inProgressTcs : []);
+    const [driveFolderFiles, setDriveFolderFiles] = useState(() => Array.isArray(initialSession.driveFolderFiles) ? initialSession.driveFolderFiles : []);
+    const [driveFileTabsMap, setDriveFileTabsMap] = useState(() => initialSession.driveFileTabsMap || {});
     const [isLoadingTcsMapping, setIsLoadingTcsMapping] = useState(false);
     const [isTcMappingModalOpen, setIsTcMappingModalOpen] = useState(false);
     const [tcMappingFilter, setTcMappingFilter] = useState('all');
     const [tcMappingSearch, setTcMappingSearch] = useState('');
 
-    const [reportSections, setReportSections] = useState([]);
+    const [reportSections, setReportSections] = useState(() => Array.isArray(initialSession.reportSections) ? initialSession.reportSections : []);
     const [editingSectionId, setEditingSectionId] = useState(null);
     const [toasts, setToasts] = useState([]);
 
@@ -1015,60 +1048,6 @@ export default function App() {
     };
 
     useEffect(() => {
-        const savedData = localStorage.getItem('last_session_state');
-        if (savedData) {
-            try {
-                const state = JSON.parse(savedData);
-                if (state.sheetName) setSheetName(state.sheetName);
-                if (state.sheetTabName) setSheetTabName(Array.isArray(state.sheetTabName) ? state.sheetTabName : [state.sheetTabName].filter(Boolean));
-                if (state.dateReport) setDateReport(state.dateReport);
-                if (state.customReportName) setCustomReportName(state.customReportName);
-                if (state.versionGame) setVersionGame(state.versionGame);
-                if (state.dateGame) setDateGame(state.dateGame);
-                if (state.versionApp) setVersionApp(state.versionApp);
-                if (state.dateApp) setDateApp(state.dateApp);
-                if (state.qcNames) setQcNames(state.qcNames);
-                if (state.testingStatus !== undefined) setTestingStatus(state.testingStatus);
-                if (state.chkCustomNote !== undefined) setChkCustomNote(state.chkCustomNote);
-                if (Array.isArray(state.customNotes)) setCustomNotesData(state.customNotes);
-                if (state.customIframesData !== undefined) {
-                    setCustomIframesData(Array.isArray(state.customIframesData) ? state.customIframesData.join('\n') : state.customIframesData);
-                }
-                if (state.chkWebapp) setChkWebapp(state.chkWebapp);
-                if (state.chkApptek) setChkApptek(state.chkApptek);
-                if (state.chkPreprod !== undefined) setChkPreprod(state.chkPreprod);
-                if (state.chkCustomIframe !== undefined) setChkCustomIframe(state.chkCustomIframe);
-                if (state.linkShared) setLinkShared(state.linkShared);
-                if (state.linkPreprod) setLinkPreprod(state.linkPreprod);
-                if (Array.isArray(state.scopesList)) {
-                    setScopesList(sortScopes(Array.from(new Set([...DEFAULT_SCOPES, ...state.scopesList.map(s => s.trim()).filter(Boolean)]))));
-                }
-                if (state.checkedScopes) setCheckedScopesMap(state.checkedScopes);
-
-                if (Array.isArray(state.jiraIssueTypesList)) setJiraIssueTypesList(state.jiraIssueTypesList);
-                if (state.checkedIssueTypesMap) setCheckedIssueTypesMap(state.checkedIssueTypesMap);
-
-                if (Array.isArray(state.jiraStatusesList)) setJiraStatuses(Array.from(new Set(state.jiraStatusesList.map(cleanStatusName))));
-                if (Array.isArray(state.jiraTagsList)) setJiraTagsList(state.jiraTagsList);
-                if (state.checkedJiraTagsMap) setCheckedJiraTagsMap(state.checkedJiraTagsMap);
-                if (Array.isArray(state.jiraPrioritiesList)) setJiraPrioritiesList(state.jiraPrioritiesList);
-                if (state.checkedPrioritiesMap) setCheckedPrioritiesMap(state.checkedPrioritiesMap);
-                if (state.checkedJiraStatuses_B) setCheckedJiraB(state.checkedJiraStatuses_B);
-                if (state.checkedJiraStatuses_Unverified) setCheckedJiraUnverified(state.checkedJiraStatuses_Unverified);
-                if (state.checkedJiraStatuses_Pending) setCheckedJiraPending(state.checkedJiraStatuses_Pending);
-                if (Array.isArray(state.availableSheetTabs)) setAvailableSheetTabs(state.availableSheetTabs);
-                if (Array.isArray(state.epicOptions)) setEpicOptions(state.epicOptions);
-                if (Array.isArray(state.epicTasksList)) setEpicTasksList(state.epicTasksList);
-                if (state.selectedEpicKey) setSelectedEpicKey(Array.isArray(state.selectedEpicKey) ? state.selectedEpicKey : [state.selectedEpicKey].filter(Boolean));
-                if (state.selectedTaskKey) setSelectedTaskKey(Array.isArray(state.selectedTaskKey) ? state.selectedTaskKey : [state.selectedTaskKey].filter(Boolean));
-                if (state.selectedBoardId) setSelectedBoardId(state.selectedBoardId);
-            } catch (e) { }
-        } else {
-            const initMap = {};
-            DEFAULT_SCOPES.forEach(s => { initMap[s] = false; });
-            setCheckedScopesMap(initMap);
-        }
-
         const handleAuth = async () => {
             const urlParams = new URLSearchParams(window.location.search);
             const code = urlParams.get('code');
@@ -1153,16 +1132,22 @@ export default function App() {
             checkedJiraStatuses_Unverified: checkedJiraUnverified, checkedJiraStatuses_Pending: checkedJiraPending,
             jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
             epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
-            selectedBoardId
+            availableBoards, selectedBoardId, scannedJiraIssues,
+            inProgressTcs, driveFolderFiles, driveFileTabsMap, reportSections
         };
-        localStorage.setItem('last_session_state', JSON.stringify(config));
+        try {
+            localStorage.setItem('last_session_state', JSON.stringify(config));
+        } catch (e) {
+            console.warn("Could not persist session state:", e);
+        }
     }, [
         sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp,
         qcNames, testingStatus, chkCustomNote, customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
         scopesList, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
         epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
-        selectedBoardId
+        availableBoards, selectedBoardId, scannedJiraIssues,
+        inProgressTcs, driveFolderFiles, driveFileTabsMap, reportSections
     ]);
 
     useEffect(() => {
@@ -1659,7 +1644,7 @@ export default function App() {
                         if (bData && bData.values && bData.values.length > 0) {
                             const fetchedBoards = bData.values.map(b => ({ id: b.id, name: b.name }));
                             setAvailableBoards(fetchedBoards);
-                            setSelectedBoardId(String(fetchedBoards[0].id));
+                            setSelectedBoardId(prev => (!isAuto || !prev ? String(fetchedBoards[0].id) : prev));
                             setCustomReportName(prev => (!isAuto || !prev.trim() ? fetchedBoards[0].name : prev));
                         } else {
                             setAvailableBoards([]);
@@ -2632,7 +2617,6 @@ export default function App() {
                                 for (const pr in typeContainers['BUG'][tag]) {
                                     if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr);
                                 }
-                                jiraBody += "——————————————————\n";
                                 sectionIndex++;
                             });
                         }
@@ -2668,7 +2652,6 @@ export default function App() {
                             for (const pr in priorityMapForType) {
                                 if (!effectivePrioritiesOrder.includes(pr)) printPriority(pr);
                             }
-                            jiraBody += "——————————————————\n";
                             sectionIndex++;
                         }
                     }
@@ -2804,7 +2787,7 @@ export default function App() {
             const cleanHeaderBody = customHeader.trim().replace(/\.00%/g, '%');
             const cleanSummaryBody = finalReport.trim().replace(/\.00%/g, '%');
             const cleanTicketsBody = hasJiraSection
-                ? jiraReportSegment.replace(/(?:——————————————————\n)$/, '').trim().replace(/\.00%/g, '%')
+                ? jiraReportSegment.trim().replace(/\.00%/g, '%')
                 : '';
             const cleanNotesBody = notesSegment.trim().replace(/\.00%/g, '%');
 
@@ -3568,9 +3551,9 @@ export default function App() {
                         </section>
                     </div>
 
-                    <aside className="lg:col-span-5 lg:sticky lg:top-16">
-                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden h-[calc(100vh-5.5rem)]">
-                            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2 shrink-0">
+                    <aside className="lg:col-span-5">
+                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
+                            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0">
                                     <span className={`w-2 h-2 rounded-full shrink-0 ${outputReport ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
                                     <h2 className="text-xs font-bold text-slate-900 truncate">Live Report Preview</h2>
@@ -3609,7 +3592,7 @@ export default function App() {
                                 </div>
                             </div>
 
-                            <div className="p-3 overflow-y-auto flex-1 bg-slate-50/50 flex flex-col gap-2.5">
+                            <div className="p-3 bg-slate-50/50 flex flex-col gap-2.5">
                                 {reportSections.length > 0 ? (
                                     <>
                                         {hasEditedSections && (
@@ -3627,7 +3610,7 @@ export default function App() {
                                         {reportSections.map(section => {
                                             const isEditing = editingSectionId === section.id;
                                             const isEdited = section.content !== section.original;
-                                            const rowCount = Math.max(4, Math.min(18, section.content.split('\n').length + 1));
+                                            const rowCount = Math.max(4, section.content.split('\n').length + 1);
                                             return (
                                                 <div
                                                     key={section.id}
@@ -3669,10 +3652,10 @@ export default function App() {
                                                                 rows={rowCount}
                                                                 spellCheck={false}
                                                                 autoFocus
-                                                                className="w-full bg-slate-50/60 p-2 rounded-lg border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed focus:bg-white focus:outline-none focus:border-indigo-400 resize-y"
+                                                                className="w-full bg-slate-50/60 p-2 rounded-lg border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed focus:bg-white focus:outline-none focus:border-indigo-400 resize-none overflow-hidden"
                                                             />
                                                         ) : (
-                                                            <pre className="text-slate-800 font-mono text-xs whitespace-pre-wrap leading-relaxed select-text">
+                                                            <pre className="text-slate-800 font-mono text-xs whitespace-pre-wrap break-words leading-relaxed select-text">
                                                                 {section.content}
                                                             </pre>
                                                         )}
@@ -3682,7 +3665,7 @@ export default function App() {
                                         })}
                                     </>
                                 ) : (
-                                    <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                                    <div className="py-24 flex flex-col items-center justify-center text-center p-6 text-slate-400">
                                         <svg className="w-10 h-10 mb-3 text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                         </svg>
