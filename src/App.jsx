@@ -891,22 +891,22 @@ export default function App() {
     };
 
     const registerTags = (newTags, replace = false) => {
-    const formatted = Array.from(new Set((newTags || []).map(t => t.trim().toUpperCase()).filter(Boolean)));
-    setJiraTagsList(prev => {
-        let combined = replace ? formatted.sort() : Array.from(new Set([...prev, ...formatted])).sort();
-        if (combined.includes('OTHERS')) {
-            combined = ['OTHERS', ...combined.filter(t => t !== 'OTHERS')];
-        }
-        return combined;
-    });
-    setCheckedJiraTagsMap(prev => {
-        const next = { ...prev };
-        formatted.forEach(t => {
-            if (next[t] === undefined) next[t] = false;
+        const formatted = Array.from(new Set((newTags || []).map(t => t.trim().toUpperCase()).filter(Boolean)));
+        setJiraTagsList(prev => {
+            let combined = replace ? formatted.sort() : Array.from(new Set([...prev, ...formatted])).sort();
+            if (combined.includes('OTHERS')) {
+                combined = ['OTHERS', ...combined.filter(t => t !== 'OTHERS')];
+            }
+            return combined;
         });
-        return next;
-    });
-};
+        setCheckedJiraTagsMap(prev => {
+            const next = { ...prev };
+            formatted.forEach(t => {
+                if (next[t] === undefined) next[t] = false;
+            });
+            return next;
+        });
+    };
 
     const extractIssueMetadata = (items) => {
         return items.map(iss => {
@@ -923,64 +923,64 @@ export default function App() {
     };
 
     const syncSubTaskMetadata = async (taskKeys) => {
-    if (!taskKeys || taskKeys.length === 0 || !jiraCloudId) {
-        setScannedJiraIssues([]);
-        setJiraTagsList([]);
-        return;
-    }
-    try {
-        const keysJql = taskKeys.map(k => `"${k}"`).join(',');
-        let allItems = [];
-        let jHasMore = true;
-        let currentToken = null;
-
-        while (jHasMore) {
-            const payload = {
-                jql: `parent in (${keysJql})`,
-                maxResults: 100,
-                fields: ["status", "summary", "priority", "issuetype"]
-            };
-            if (currentToken) payload.nextPageToken = currentToken;
-
-            const res = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                const items = data.issues || data.values || [];
-                allItems.push(...items);
-                if (data.nextPageToken && items.length > 0) currentToken = data.nextPageToken;
-                else jHasMore = false;
-            } else {
-                jHasMore = false;
-            }
+        if (!taskKeys || taskKeys.length === 0 || !jiraCloudId) {
+            setScannedJiraIssues([]);
+            setJiraTagsList([]);
+            return;
         }
+        try {
+            const keysJql = taskKeys.map(k => `"${k}"`).join(',');
+            let allItems = [];
+            let jHasMore = true;
+            let currentToken = null;
 
-        const metaList = extractIssueMetadata(allItems);
-        setScannedJiraIssues(metaList);
+            while (jHasMore) {
+                const payload = {
+                    jql: `parent in (${keysJql})`,
+                    maxResults: 100,
+                    fields: ["status", "summary", "priority", "issuetype"]
+                };
+                if (currentToken) payload.nextPageToken = currentToken;
 
-        const foundStatuses = allItems.map(iss => iss.fields?.status?.name).filter(Boolean);
-        if (foundStatuses.length > 0) registerStatusesToFilters(foundStatuses);
+                const res = await fetchWithJiraAuth(`https://api.atlassian.com/ex/jira/${jiraCloudId}/rest/api/3/search/jql`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
 
-        const foundPriorities = allItems.map(iss => iss.fields?.priority?.name).filter(Boolean);
-        if (foundPriorities.length > 0) registerPriorities(foundPriorities);
+                if (res.ok) {
+                    const data = await res.json();
+                    const items = data.issues || data.values || [];
+                    allItems.push(...items);
+                    if (data.nextPageToken && items.length > 0) currentToken = data.nextPageToken;
+                    else jHasMore = false;
+                } else {
+                    jHasMore = false;
+                }
+            }
 
-        const foundTypes = new Set();
-        allItems.forEach(iss => {
-            if (iss.fields?.issuetype?.name) foundTypes.add(iss.fields.issuetype.name);
-        });
-        if (foundTypes.size > 0) registerIssueTypes(Array.from(foundTypes));
+            const metaList = extractIssueMetadata(allItems);
+            setScannedJiraIssues(metaList);
 
-        const foundTags = new Set();
-        metaList.forEach(m => m.tags.forEach(t => foundTags.add(t)));
-        registerTags(Array.from(foundTags), true);
-    } catch (e) {
-        console.warn("Could not scan sub-task metadata:", e);
-    }
-};
+            const foundStatuses = allItems.map(iss => iss.fields?.status?.name).filter(Boolean);
+            if (foundStatuses.length > 0) registerStatusesToFilters(foundStatuses);
+
+            const foundPriorities = allItems.map(iss => iss.fields?.priority?.name).filter(Boolean);
+            if (foundPriorities.length > 0) registerPriorities(foundPriorities);
+
+            const foundTypes = new Set();
+            allItems.forEach(iss => {
+                if (iss.fields?.issuetype?.name) foundTypes.add(iss.fields.issuetype.name);
+            });
+            if (foundTypes.size > 0) registerIssueTypes(Array.from(foundTypes));
+
+            const foundTags = new Set();
+            metaList.forEach(m => m.tags.forEach(t => foundTags.add(t)));
+            registerTags(Array.from(foundTags), true);
+        } catch (e) {
+            console.warn("Could not scan sub-task metadata:", e);
+        }
+    };
 
     const syncEpicsForProject = async (projectKey) => {
         if (!jiraToken || !jiraCloudId || !projectKey) return;
@@ -1665,11 +1665,11 @@ export default function App() {
             }
 
             if (selectedTaskKey && selectedTaskKey.length > 0) {
-    await syncSubTaskMetadata(selectedTaskKey);
-} else {
-    setScannedJiraIssues([]);
-    setJiraTagsList([]);
-}
+                await syncSubTaskMetadata(selectedTaskKey);
+            } else {
+                setScannedJiraIssues([]);
+                setJiraTagsList([]);
+            }
 
             if (issueTypeSet.size > 0) {
                 registerIssueTypes(Array.from(issueTypeSet));
@@ -2578,14 +2578,14 @@ export default function App() {
                                         jiraBody += `- ${priority}: ${tickets.length}\n`;
 
                                         const pLower = priority.toLowerCase();
-const isHighOrAbove =
-    pLower.includes('high') ||
-    pLower.includes('critical') ||
-    pLower.includes('highest');
+                                        const isHighOrAbove =
+                                            pLower.includes('high') ||
+                                            pLower.includes('critical') ||
+                                            pLower.includes('highest');
 
-if (buildStatusCount <= 5 || isHighOrAbove) {
-    tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
-}
+                                        if (buildStatusCount <= 5 || isHighOrAbove) {
+                                            tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
+                                        }
                                     }
                                 };
 
@@ -2617,14 +2617,15 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                                     const tickets = priorityMapForType[priority];
                                     jiraBody += `- ${priority}: ${tickets.length}\n`;
 
+                                    const pLower = priority.toLowerCase();
                                     const isHighOrAbove =
-    pLower.includes('high') ||
-    pLower.includes('critical') ||
-    pLower.includes('highest');
+                                        pLower.includes('high') ||
+                                        pLower.includes('critical') ||
+                                        pLower.includes('highest');
 
-if (buildStatusCount <= 5 || isHighOrAbove) {
-    tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
-}
+                                    if (buildStatusCount <= 5 || isHighOrAbove) {
+                                        tickets.forEach(t => { jiraBody += `    + ${t.key} - ${t.summary}\n`; });
+                                    }
                                 }
                             };
 
@@ -3336,14 +3337,14 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                             </div>
                         </section>
 
-                        <section className="flex flex-col gap-3">
-                            <div className="flex items-center gap-2 px-1">
+                        <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3.5">
+                            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                                 <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 text-[11px] font-extrabold flex items-center justify-center border border-indigo-100">4</span>
                                 <h2 className="text-xs font-bold text-slate-900">Jira Filters</h2>
                             </div>
 
-                            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                            <div className="flex flex-col gap-2.5">
+                                <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs font-bold text-slate-800">Jira Statuses</span>
                                         {statusPillList.length > 0 && (
@@ -3423,9 +3424,9 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                                 )}
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-2.5">
-                                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                            <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="flex flex-col gap-2">
+                                    <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-bold text-slate-800">Worktypes</span>
                                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getFilterBadgeClass(activeIssueTypesCount, jiraIssueTypesList.length)}`}>
@@ -3457,8 +3458,8 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                                     )}
                                 </div>
 
-                                <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-2.5">
-                                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <div className="flex flex-col gap-2 sm:border-l sm:border-slate-100 sm:pl-4">
+                                    <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-bold text-slate-800">Priorities</span>
                                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getFilterBadgeClass(activePrioritiesCount, jiraPrioritiesList.length)}`}>
@@ -3491,8 +3492,8 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                                 </div>
                             </div>
 
-                            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                            <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                                <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs font-bold text-slate-800">Tags [Type]</span>
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getFilterBadgeClass(activeTagsCount, filteredJiraTagsList.length)}`}>
@@ -3531,9 +3532,9 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                         </section>
                     </div>
 
-                    <aside className="lg:col-span-5">
-                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
-                            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
+                    <aside className="lg:col-span-5 lg:sticky lg:top-16">
+                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden lg:max-h-[calc(100vh-5rem)]">
+                            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2 shrink-0">
                                 <div className="flex items-center gap-2 min-w-0">
                                     <span className={`w-2 h-2 rounded-full shrink-0 ${outputReport ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
                                     <h2 className="text-xs font-bold text-slate-900 truncate">Live Report Preview</h2>
@@ -3572,7 +3573,7 @@ if (buildStatusCount <= 5 || isHighOrAbove) {
                                 </div>
                             </div>
 
-                            <div className="p-3 bg-slate-50/50 flex flex-col gap-2.5">
+                            <div className="p-3 bg-slate-50/50 flex flex-col gap-2.5 overflow-y-auto min-h-0">
                                 {reportSections.length > 0 ? (
                                     <>
                                         {hasEditedSections && (
