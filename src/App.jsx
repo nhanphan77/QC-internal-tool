@@ -548,6 +548,7 @@ export default function App() {
     const [dateGame, setDateGame] = useState(() => initialSession.dateGame || '');
     const [versionApp, setVersionApp] = useState(() => initialSession.versionApp || '');
     const [dateApp, setDateApp] = useState(() => initialSession.dateApp || '');
+    const [cocosVersion, setCocosVersion] = useState(() => initialSession.cocosVersion || '');
 
     const [chkWebapp, setChkWebapp] = useState(() => !!initialSession.chkWebapp);
     const [chkApptek, setChkApptek] = useState(() => !!initialSession.chkApptek);
@@ -626,6 +627,7 @@ export default function App() {
     const projectKeyRef = useRef(null);
     const qcTeamRef = useRef(null);
     const gameVersionRef = useRef(null);
+    const cocosVersionRef = useRef(null);
     const appVersionRef = useRef(null);
     const sheetTabNameRef = useRef(null);
     const boardIdRef = useRef(null);
@@ -1133,7 +1135,7 @@ export default function App() {
 
     useEffect(() => {
         const config = {
-            sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp,
+            sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
             qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
             scopesList, checkedScopes: checkedScopesMap,
             jiraIssueTypesList, checkedIssueTypesMap,
@@ -1150,7 +1152,7 @@ export default function App() {
             console.warn("Could not persist session state:", e);
         }
     }, [
-        sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp,
+        sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
         qcNames, testingStatus, chkCustomNote, customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
         scopesList, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
@@ -1872,6 +1874,13 @@ export default function App() {
         const qcNamesInput = qcNames.trim();
         const versionGameInput = versionGame.trim();
         const versionAppInput = versionApp.trim();
+        const rawCocosInput = cocosVersion.trim().replace(/^cocos\s*:?\s*/i, '');
+        const normalizedCocosVersion = rawCocosInput
+            .split('/')
+            .map(v => v.trim())
+            .filter(v => v && v.toLowerCase() !== 'v')
+            .map(v => (v.toLowerCase().startsWith('v') ? 'v' + v.slice(1) : 'v' + v))
+            .join('/');
         const sheetTabNameInput = sheetTabName;
         const isAppRequired = chkWebapp || chkApptek;
         const selectedScopes = scopesList.filter(scope => checkedScopesMap[scope] === undefined ? false : checkedScopesMap[scope]);
@@ -1888,6 +1897,7 @@ export default function App() {
         if (!sheetTabNameInput || sheetTabNameInput.length === 0) errors.push("Sheet Tab Name");
         if (!qcNamesInput) errors.push("QC Team");
         if (!versionGameInput) errors.push("Game Version");
+        if (!normalizedCocosVersion) errors.push("Game Engine (Cocos)");
         if (isAppRequired && !versionAppInput) errors.push("App Version");
         if (selectedScopes.length === 0) errors.push("Scope of Testing (at least 1)");
         if (!selectedTaskKey || selectedTaskKey.length === 0) errors.push("Target Task / [QC] Bugs List");
@@ -1915,6 +1925,7 @@ export default function App() {
             else if (errors.includes("Report Name") && reportNameRef.current) reportNameRef.current.focus();
             else if (errors.includes("QC Team") && qcTeamRef.current) qcTeamRef.current.focus();
             else if (errors.includes("Game Version") && gameVersionRef.current) gameVersionRef.current.focus();
+            else if (errors.includes("Game Engine (Cocos)") && cocosVersionRef.current) cocosVersionRef.current.focus();
             else if (errors.includes("App Version") && appVersionRef.current) appVersionRef.current.focus();
             return;
         }
@@ -2664,6 +2675,9 @@ export default function App() {
                 const vApp = versionAppInput.split('/').map(v => v.trim().toLowerCase().startsWith('v') ? v.trim() : 'v' + v.trim()).join('/');
                 customHeader += `Version App: ${vApp}\n`;
             }
+            if (normalizedCocosVersion) {
+                customHeader += `Game Engine: Cocos ${normalizedCocosVersion}\n`;
+            }
             let envParts = ["Iframe"];
             if (chkWebapp) envParts.push("Webapp");
             if (chkApptek) envParts.push("App");
@@ -3112,21 +3126,6 @@ export default function App() {
                                 </div>
 
                                 <div className="flex flex-col gap-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
-                                    <input
-                                        ref={qcTeamRef}
-                                        type="text"
-                                        value={qcNames}
-                                        onChange={e => {
-                                            setQcNames(e.target.value);
-                                            setFormErrors(prev => prev.filter(err => err !== "QC Team"));
-                                        }}
-                                        placeholder="Victor, Anna..."
-                                        className={`w-full h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
-                                    />
-                                </div>
-
-                                <div className="flex flex-col gap-1">
                                     <label className="text-[11px] font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={gameVersionRef}
@@ -3161,6 +3160,36 @@ export default function App() {
                                             </button>
                                         )}
                                     </div>
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Game Engine (Cocos) <span className="text-rose-500">*</span></label>
+                                    <input
+                                        ref={cocosVersionRef}
+                                        type="text"
+                                        value={cocosVersion}
+                                        onChange={e => {
+                                            setCocosVersion(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "Game Engine (Cocos)"));
+                                        }}
+                                        placeholder="3.8.2"
+                                        className={`w-full h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("Game Engine (Cocos)") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                    />
+                                </div>
+
+                                <div className="flex flex-col gap-1 sm:col-span-3">
+                                    <label className="text-[11px] font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
+                                    <input
+                                        ref={qcTeamRef}
+                                        type="text"
+                                        value={qcNames}
+                                        onChange={e => {
+                                            setQcNames(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "QC Team"));
+                                        }}
+                                        placeholder="Victor, Anna..."
+                                        className={`w-full h-8 px-2.5 bg-slate-50 border rounded-lg text-xs font-medium text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none transition-colors ${formErrors.includes("QC Team") ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300 focus:border-indigo-600'}`}
+                                    />
                                 </div>
                             </div>
 
