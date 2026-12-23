@@ -550,6 +550,7 @@ export default function App() {
     const [dateApp, setDateApp] = useState(() => initialSession.dateApp || '');
     const [cocosVersion, setCocosVersion] = useState(() => initialSession.cocosVersion || '');
 
+    const [chkIframe, setChkIframe] = useState(() => initialSession.chkIframe !== false);
     const [chkWebapp, setChkWebapp] = useState(() => !!initialSession.chkWebapp);
     const [chkApptek, setChkApptek] = useState(() => !!initialSession.chkApptek);
     const [chkPreprod, setChkPreprod] = useState(() => !!initialSession.chkPreprod);
@@ -1136,7 +1137,7 @@ export default function App() {
     useEffect(() => {
         const config = {
             sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
-            qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
+            qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
             scopesList, checkedScopes: checkedScopesMap,
             jiraIssueTypesList, checkedIssueTypesMap,
             jiraStatusesList: jiraStatuses, checkedJiraStatuses_B: checkedJiraB,
@@ -1153,7 +1154,7 @@ export default function App() {
         }
     }, [
         sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
-        qcNames, testingStatus, chkCustomNote, customNotesData, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
+        qcNames, testingStatus, chkCustomNote, customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
         scopesList, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
         epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
@@ -1899,6 +1900,7 @@ export default function App() {
         if (!versionGameInput) errors.push("Game Version");
         if (!normalizedCocosVersion) errors.push("Game Engine (Cocos)");
         if (isAppRequired && !versionAppInput) errors.push("App Version");
+        if (!chkIframe && !chkWebapp && !chkApptek && !chkPreprod) errors.push("Platforms & Links (at least 1)");
         if (selectedScopes.length === 0) errors.push("Scope of Testing (at least 1)");
         if (!selectedTaskKey || selectedTaskKey.length === 0) errors.push("Target Task / [QC] Bugs List");
 
@@ -2678,32 +2680,37 @@ export default function App() {
             if (normalizedCocosVersion) {
                 customHeader += `Game Engine: Cocos ${normalizedCocosVersion}\n`;
             }
-            let envParts = ["Iframe"];
+            let envParts = [];
+            if (chkIframe) envParts.push("Iframe");
             if (chkWebapp) envParts.push("Webapp");
             if (chkApptek) envParts.push("App");
-            customHeader += `Env: ${envParts.join('/')} - Internal Staging\n`;
+            if (envParts.length > 0) {
+                customHeader += `Env: ${envParts.join('/')} - Internal Staging\n`;
+            }
 
             let linksCollected = [];
-            const validIframes = chkCustomIframe ? customIframesData.split('\n').map(l => l.trim()).filter(l => l !== "") : [];
-            if (validIframes.length > 0) {
-                let firstLineClean = validIframes[0].toLowerCase().replace(/^-\s*/, '');
-                if (firstLineClean.startsWith("iframe")) {
-                    let formattedBlock = validIframes.map((line, idx) => {
-                        if (idx === 0) return line.startsWith("-") ? line : "- " + line;
-                        if (line.startsWith("- ") || line.startsWith("+ ")) return "  " + line;
-                        return "  - " + line;
-                    }).join('\n');
-                    linksCollected.push(formattedBlock);
-                } else {
-                    let isNested = validIframes.length > 1 || validIframes[0].includes(":");
-                    if (isNested) {
-                        linksCollected.push("- Iframe:\n  - " + validIframes.join("\n  - "));
+            if (chkIframe) {
+                const validIframes = chkCustomIframe ? customIframesData.split('\n').map(l => l.trim()).filter(l => l !== "") : [];
+                if (validIframes.length > 0) {
+                    let firstLineClean = validIframes[0].toLowerCase().replace(/^-\s*/, '');
+                    if (firstLineClean.startsWith("iframe")) {
+                        let formattedBlock = validIframes.map((line, idx) => {
+                            if (idx === 0) return line.startsWith("-") ? line : "- " + line;
+                            if (line.startsWith("- ") || line.startsWith("+ ")) return "  " + line;
+                            return "  - " + line;
+                        }).join('\n');
+                        linksCollected.push(formattedBlock);
                     } else {
-                        linksCollected.push("- Iframe: " + validIframes[0]);
+                        let isNested = validIframes.length > 1 || validIframes[0].includes(":");
+                        if (isNested) {
+                            linksCollected.push("- Iframe:\n  - " + validIframes.join("\n  - "));
+                        } else {
+                            linksCollected.push("- Iframe: " + validIframes[0]);
+                        }
                     }
+                } else {
+                    linksCollected.push(`- Iframe: https://iframe-tektale.staging.enostd.gay/en/kts${finalGameId}/?token=xxx&c=USD&ru=https://internal-portal.enostd.gay/`);
                 }
-            } else {
-                linksCollected.push(`- Iframe: https://iframe-tektale.staging.enostd.gay/en/kts${finalGameId}/?token=xxx&c=USD&ru=https://internal-portal.enostd.gay/`);
             }
 
             if (chkPreprod) {
@@ -3194,24 +3201,63 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                                <label className="text-[11px] font-semibold text-slate-700">Platforms & Links</label>
+                                <label className="text-[11px] font-semibold text-slate-700">Platforms & Links <span className="text-rose-500">*</span></label>
                                 <div className="flex flex-wrap gap-1.5">
-                                    <button type="button" onClick={() => setChkWebapp(!chkWebapp)} className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkWebapp ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const next = !chkIframe;
+                                            setChkIframe(next);
+                                            if (!next) setChkCustomIframe(false);
+                                            if (next) setFormErrors(prev => prev.filter(err => err !== "Platforms & Links (at least 1)"));
+                                        }}
+                                        className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkIframe ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}
+                                    >
+                                        {chkIframe && <span className="text-[10px] font-extrabold">✓</span>}
+                                        <span>Iframe</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const next = !chkWebapp;
+                                            setChkWebapp(next);
+                                            if (next) setFormErrors(prev => prev.filter(err => err !== "Platforms & Links (at least 1)"));
+                                        }}
+                                        className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkWebapp ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}
+                                    >
                                         {chkWebapp && <span className="text-[10px] font-extrabold">✓</span>}
                                         <span>Webapp</span>
                                     </button>
-                                    <button type="button" onClick={() => setChkApptek(!chkApptek)} className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkApptek ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const next = !chkApptek;
+                                            setChkApptek(next);
+                                            if (next) setFormErrors(prev => prev.filter(err => err !== "Platforms & Links (at least 1)"));
+                                        }}
+                                        className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkApptek ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}
+                                    >
                                         {chkApptek && <span className="text-[10px] font-extrabold">✓</span>}
                                         <span>App</span>
                                     </button>
-                                    <button type="button" onClick={() => setChkPreprod(!chkPreprod)} className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkPreprod ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const next = !chkPreprod;
+                                            setChkPreprod(next);
+                                            if (next) setFormErrors(prev => prev.filter(err => err !== "Platforms & Links (at least 1)"));
+                                        }}
+                                        className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkPreprod ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}
+                                    >
                                         {chkPreprod && <span className="text-[10px] font-extrabold">✓</span>}
                                         <span>Preprod</span>
                                     </button>
-                                    <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkCustomIframe ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}>
-                                        {chkCustomIframe && <span className="text-[10px] font-extrabold">✓</span>}
-                                        <span>Custom Iframe</span>
-                                    </button>
+                                    {chkIframe && (
+                                        <button type="button" onClick={() => setChkCustomIframe(!chkCustomIframe)} className={`px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 ${chkCustomIframe ? 'bg-white border-2 border-indigo-600 text-indigo-700 font-bold shadow-sm' : 'bg-slate-50/70 border border-slate-200 text-slate-400 font-medium hover:border-slate-300 hover:text-slate-600'}`}>
+                                            {chkCustomIframe && <span className="text-[10px] font-extrabold">✓</span>}
+                                            <span>Custom Iframe</span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 {(chkWebapp || chkApptek) && (
@@ -3251,7 +3297,7 @@ export default function App() {
                                     </div>
                                 )}
 
-                                {chkCustomIframe && (
+                                {chkIframe && chkCustomIframe && (
                                     <div className="flex flex-col gap-1">
                                         <label className="text-[11px] font-semibold text-slate-700">Custom Iframes</label>
                                         <textarea
