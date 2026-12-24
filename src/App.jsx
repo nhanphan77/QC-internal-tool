@@ -2288,8 +2288,7 @@ export default function App() {
                     }
                 }
 
-                if (rawSheetItems.length > 0) {
-                    let normalizedItems = rawSheetItems.map(item => {
+                if (rawSheetItems.length > 0) {let normalizedItems = rawSheetItems.map(item => {
                         let cleanedName = (item.name || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/[\s\u00A0]+/g, ' ').trim();
                         let lower = cleanedName.toLowerCase();
                         let compact = lower.replace(/[^a-z0-9]/g, '');
@@ -2299,7 +2298,11 @@ export default function App() {
                         if (compact.includes("commonbehaviour") || compact.includes("commonbehavior")) prefix = "Common Behaviour";
                         else if (compact.includes("compatibility") || compact.includes("compat")) prefix = "Compatibility";
                         else if (compact.includes("interruption")) prefix = "Interruption";
-                        else if (lower.includes("betting history auto-delete")) prefix = "Betting History Auto-Delete";
+                        else if (
+                            compact.includes("bettinghistoryautodelete") ||
+                            compact.includes("bethistoryautodelete") ||
+                            /^autodelete($|webapp|iframe|app|ios|android|pc|on)/.test(compact)
+                        ) prefix = "Betting History Auto-Delete";
                         else if (lower.includes("uat")) prefix = "UAT";
 
                         if (prefix && prefix !== "UAT") {
@@ -2314,11 +2317,16 @@ export default function App() {
                             if (os) {
                                 if (browser) finalName = prefix + " " + type + " on " + os + " " + browser;
                                 else finalName = prefix + " " + type + " on " + os;
+                            } else if (prefix === "Betting History Auto-Delete") {
+                                let hasType = compact.includes("webapp") || compact.includes("iframe") || compact.includes("app");
+                                finalName = hasType ? prefix + " " + type : prefix;
                             }
                         } else if (prefix === "UAT") {
                             if (compact.includes("iframe")) finalName = "UAT Iframe";
                             else if (compact.includes("app") && !compact.includes("webapp")) finalName = "UAT App";
                             else finalName = "UAT";
+                        } else if (/\bauto[\s\u2010-\u2015\u2212-]*delete\b/i.test(finalName)) {
+                            finalName = finalName.replace(/\bauto[\s\u2010-\u2015\u2212-]*delete\b/gi, "Auto-Delete");
                         }
                         return { ...item, name: finalName };
                     });
