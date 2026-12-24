@@ -142,6 +142,43 @@ const isChangelogTab = (tabName) => {
     return (tabName || '').toLowerCase().replace(/\s+/g, '').includes('changelog');
 };
 
+const isMultiColumnTcFile = (fileName = '', tabName = '', tcName = '') => {
+    const combined = `${fileName} ${tabName} ${tcName}`.toLowerCase();
+    const compact = combined.replace(/[^a-z0-9]/g, '');
+    const tokens = tokenizeText(combined);
+    const tokenSet = new Set(tokens);
+    return (
+        compact.includes('common') ||
+        tokenSet.has('cb') ||
+        compact.includes('compat') ||
+        tokenSet.has('comp') ||
+        compact.includes('bettinghistory') ||
+        compact.includes('bethistory') ||
+        compact.includes('autodelete')
+    );
+};
+
+const classifyTcStatusLabel = (rawLabel) => {
+    const labelCell = (rawLabel || '').toString().trim().toLowerCase();
+    if (!labelCell || labelCell.includes('total')) return '';
+    if (labelCell === 'passed') return 'passed';
+    if (labelCell === 'n/a' || labelCell === 'na') return 'na';
+    if (labelCell === 'not tested' || labelCell === 'nottested') return 'notTested';
+    if (labelCell.includes('warning')) return 'warning';
+    if (labelCell === 'failed') return 'failed';
+    if (labelCell === 'blocked') return 'blocked';
+    if (labelCell.includes('incomplete') || labelCell.includes('in-complete')) return 'incomplete';
+    return '';
+};
+
+const parseTcPctCell = (rawCell) => {
+    const valCell = rawCell ? rawCell.toString().trim() : '';
+    if (!/^[-+]?(?:\d+\.?\d*|\.\d+)\s*%$/.test(valCell)) return null;
+    const cleanPct = valCell.replace('.00%', '%');
+    const numVal = parseFloat(cleanPct);
+    return isNaN(numVal) ? null : numVal;
+};
+
 const extractTcProfile = (str) => {
     const normalized = normalizeTcPhrase(str);
     const compact = normalized.replace(/[^a-z0-9]/g, '');
@@ -1263,7 +1300,7 @@ export default function App() {
         return (data.sheets || []).map(s => s.properties.title);
     };
 
-    const fetchTcBreakdownFromTab = async (fileId, tabName, token) => {
+    const fetchTcBreakdownFromTab = async (fileId, tabName, token, isMultiCol = false) => {
         if (!fileId || !tabName) return { text: '', warning: '' };
         try {
             const url = `https://sheets.googleapis.com/v4/spreadsheets/${fileId}/values/'${encodeURIComponent(tabName)}'`;
@@ -1280,33 +1317,50 @@ export default function App() {
 
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
-                for (let j = 2; j < row.length; j++) {
-                    const valCell = row[j] ? row[j].toString().trim() : '';
-                    const labelCell = row[j - 2] ? row[j - 2].toString().trim().toLowerCase() : '';
 
-                    if (!valCell.includes('%') || !labelCell || labelCell.includes('total')) continue;
+                if (isMultiCol) {
+                    const offsets = [2, 4, 6];
+                    for (let c = 0; c < row.length; c++) {
+                        const statusKey = classifyTcStatusLabel(row[c]);
+                        if (!statusKey) continue;
 
-                    const cleanPct = valCell.replace('.00%', '%');
-                    const numVal = parseFloat(cleanPct);
-                    if (isNaN(numVal)) continue;
+                        for (const offset of offsets) {
+                            const numVal = parseTcPctCell(row[c + offset]);
+                            if (numVal === null) continue;
 
-                    totalScannedPct += numVal;
+                            totalScannedPct += numVal;
 
-                    if (labelCell === 'passed') {
-                        passedParts.passed = numVal;
-                    } else if (labelCell === 'n/a' || labelCell === 'na') {
-                        passedParts.na = numVal;
-                    } else if (labelCell === 'not tested' || labelCell === 'nottested') {
-                        passedParts.notTested = numVal;
-                    } else if (labelCell.includes('warning')) {
-                        passedParts.warning = numVal;
-                    } else if (numVal !== 0) {
-                        if (labelCell === 'failed') {
-                            failedVal = numVal;
-                        } else if (labelCell === 'blocked') {
-                            blockedVal = numVal;
-                        } else if (labelCell.includes('incomplete') || labelCell.includes('in-complete')) {
-                            inCompletedVal = numVal;
+                            if (statusKey === 'passed' || statusKey === 'na' || statusKey === 'notTested' || statusKey === 'warning') {
+                                passedParts[statusKey] += numVal;
+                            } else if (statusKey === 'failed') {
+                                failedVal += numVal;
+                            } else if (statusKey === 'blocked') {
+                                blockedVal += numVal;
+                            } else if (statusKey === 'incomplete') {
+                                inCompletedVal += numVal;
+                            }
+                        }
+                    }
+                } else {
+                    for (let j = 2; j < row.length; j++) {
+                        const numVal = parseTcPctCell(row[j]);
+                        if (numVal === null) continue;
+
+                        const statusKey = classifyTcStatusLabel(row[j - 2]);
+                        if (!statusKey) continue;
+
+                        totalScannedPct += numVal;
+
+                        if (statusKey === 'passed' || statusKey === 'na' || statusKey === 'notTested' || statusKey === 'warning') {
+                            passedParts[statusKey] = numVal;
+                        } else if (numVal !== 0) {
+                            if (statusKey === 'failed') {
+                                failedVal = numVal;
+                            } else if (statusKey === 'blocked') {
+                                blockedVal = numVal;
+                            } else if (statusKey === 'incomplete') {
+                                inCompletedVal = numVal;
+                            }
                         }
                     }
                 }
@@ -1318,6 +1372,9 @@ export default function App() {
                 : '';
 
             const totalPassed = Number((passedParts.passed + passedParts.na + passedParts.notTested + passedParts.warning).toFixed(2));
+            failedVal = Number(failedVal.toFixed(2));
+            blockedVal = Number(blockedVal.toFixed(2));
+            inCompletedVal = Number(inCompletedVal.toFixed(2));
             const totalKnown = Number((totalPassed + failedVal + blockedVal + inCompletedVal).toFixed(2));
 
             if (totalKnown > 0 && totalKnown < 100 && inCompletedVal === 0) {
@@ -2125,7 +2182,8 @@ export default function App() {
 
                 if (detectedInProgressTcs.length > 0 && rawSheetItems.length > 0) {
                     showToast('Auto-matching & reading detailed % from TC sheets...', 'loading');
-                    const { resolved: activeMappings } = await resolveTcMappings(detectedInProgressTcs, autoTestcaseLink, token);
+                    const { resolved: activeMappings, files: resolvedFiles } = await resolveTcMappings(detectedInProgressTcs, autoTestcaseLink, token);
+                    const fileList = resolvedFiles && resolvedFiles.length > 0 ? resolvedFiles : driveFolderFiles;
                     const breakdownCache = {};
                     const tcPercentageWarnings = [];
                     let hasUnmatched = false;
@@ -2138,9 +2196,11 @@ export default function App() {
                         );
 
                         if (mappedTc && mappedTc.selectedFileId && mappedTc.selectedTab) {
-                            const cacheKey = `${mappedTc.selectedFileId}___${mappedTc.selectedTab}`;
+                            const matchedFile = fileList.find(f => f.id === mappedTc.selectedFileId);
+                            const isMultiCol = isMultiColumnTcFile(matchedFile ? matchedFile.name : '', mappedTc.selectedTab, item.name);
+                            const cacheKey = `${mappedTc.selectedFileId}___${mappedTc.selectedTab}___${isMultiCol ? 'multi' : 'single'}`;
                             if (breakdownCache[cacheKey] === undefined) {
-                                breakdownCache[cacheKey] = await fetchTcBreakdownFromTab(mappedTc.selectedFileId, mappedTc.selectedTab, token);
+                                breakdownCache[cacheKey] = await fetchTcBreakdownFromTab(mappedTc.selectedFileId, mappedTc.selectedTab, token, isMultiCol);
                             }
                             const result = breakdownCache[cacheKey];
                             if (result.text) {
@@ -3607,7 +3667,7 @@ export default function App() {
                         </section>
                     </div>
 
-                    <aside className="lg:col-span-5 lg:sticky lg:top-16">
+                    <aside className="lg:col-span-5 lg:sticky lg:top-16 min-w-0">
                         <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden lg:max-h-[calc(100vh-5rem)]">
                             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2 shrink-0">
                                 <div className="flex items-center gap-2 min-w-0">
@@ -3648,7 +3708,7 @@ export default function App() {
                                 </div>
                             </div>
 
-                            <div className="p-3 bg-slate-50/50 flex flex-col gap-2.5 overflow-y-auto min-h-0">
+                            <div data-preview-scroll className="p-3 bg-slate-50/50 overflow-y-auto min-h-0 space-y-2.5">
                                 {reportSections.length > 0 ? (
                                     <>
                                         {hasEditedSections && (
@@ -3670,9 +3730,9 @@ export default function App() {
                                             return (
                                                 <div
                                                     key={section.id}
-                                                    className={`bg-white border rounded-xl overflow-hidden transition-all ${isEditing ? 'border-indigo-500 ring-1 ring-indigo-200 shadow-sm' : 'border-slate-200'}`}
+                                                    className={`bg-white border rounded-xl min-w-0 transition-all ${isEditing ? 'border-indigo-500 ring-1 ring-indigo-200 shadow-sm' : 'border-slate-200'}`}
                                                 >
-                                                    <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                                                    <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 rounded-t-xl flex items-center justify-between gap-2">
                                                         <div className="flex items-center gap-2 min-w-0">
                                                             <span className="text-[11px] font-bold text-slate-700 truncate">{section.title}</span>
                                                             {isEdited && (
@@ -3700,18 +3760,29 @@ export default function App() {
                                                             </button>
                                                         </div>
                                                     </div>
-                                                    <div className="p-3">
+                                                    <div className="p-3 min-w-0">
                                                         {isEditing ? (
                                                             <textarea
                                                                 value={section.content}
                                                                 onChange={e => handleSectionContentChange(section.id, e.target.value)}
+                                                                ref={el => {
+                                                                    if (el) {
+                                                                        const scrollContainer = el.closest('[data-preview-scroll]');
+                                                                        const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : null;
+                                                                        el.style.height = 'auto';
+                                                                        el.style.height = `${el.scrollHeight + 2}px`;
+                                                                        if (scrollContainer && prevScrollTop !== null) {
+                                                                            scrollContainer.scrollTop = prevScrollTop;
+                                                                        }
+                                                                    }
+                                                                }}
                                                                 rows={rowCount}
                                                                 spellCheck={false}
                                                                 autoFocus
-                                                                className="w-full bg-slate-50/60 p-2 rounded-lg border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed focus:bg-white focus:outline-none focus:border-indigo-400 resize-none overflow-hidden"
+                                                                className="w-full box-border bg-slate-50/60 p-2 rounded-lg border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed focus:bg-white focus:outline-none focus:border-indigo-400 resize-none overflow-y-auto"
                                                             />
                                                         ) : (
-                                                            <pre className="text-slate-800 font-mono text-xs whitespace-pre-wrap break-words leading-relaxed select-text">
+                                                            <pre className="text-slate-800 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed select-text">
                                                                 {section.content}
                                                             </pre>
                                                         )}
