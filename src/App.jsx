@@ -8,7 +8,7 @@ const DEFAULT_SCOPES = [
     "Logic", "Logic UI", "UI", "Specific UI", "Data", "Promotion",
     "Interruption", "Sound", "Tutorial/Trial", "Compatibility",
     "OBF", "Performance", "Betfail", "Ban & Maintainance",
-    "Common Behaviour", "Betting History Auto Delete",
+    "Common Behaviour", "Betting History Auto-Delete",
     "UAT", "UAT/Happy case", "Symbol mapping", "Adhoc",
     "Regression Test", "Check Feedback", "Crosscheck"
 ];
@@ -2293,9 +2293,10 @@ export default function App() {
                         let lower = item.name.toLowerCase();
                         let finalName = item.name;
                         let prefix = "";
-                        if (lower.includes("common behaviour")) prefix = "Common Behaviour";
-                        else if (lower.includes("compatibility")) prefix = "Compatibility";
+                        if (lower.includes("common behaviour") || lower.includes("common behavior")) prefix = "Common Behaviour";
+                        else if (lower.includes("compatibility") || lower.includes("compat")) prefix = "Compatibility";
                         else if (lower.includes("interruption")) prefix = "Interruption";
+                        else if (lower.includes("betting history Auto-Delete") || lower.includes("bet history Auto-Delete")) prefix = "Betting History Auto-Delete";
                         else if (lower.includes("uat")) prefix = "UAT";
 
                         if (prefix && prefix !== "UAT") {
@@ -2327,12 +2328,13 @@ export default function App() {
                     });
 
                     let globalMergedLines = [];
-                    const prefixes = ['Common Behaviour', 'Compatibility', 'Interruption', 'UAT'];
+                    const prefixes = ['Common Behaviour', 'Compatibility', 'Interruption', 'Betting History Auto-Delete', 'UAT'];
 
                     for (const gKey in valueGroups) {
                         let subGroupItems = [...valueGroups[gKey]];
                         const currentStatusKey = subGroupItems[0].statusKey;
                         const currentDisplayValue = subGroupItems[0].displayValue;
+                        const isInProgress = currentStatusKey === 'IN PROGRESS';
 
                         prefixes.forEach(prefix => {
                             let currentPrefixItems = subGroupItems.filter(item => item.name.toLowerCase().startsWith(prefix.toLowerCase()));
@@ -2376,51 +2378,66 @@ export default function App() {
                                 if (prefix === "Common Behaviour") {
                                     if (type === "Webapp") {
                                         if (combos.includes("on Android Chrome") && combos.includes("on iOS Chrome") && combos.includes("on iOS Safari")) {
-                                            mergedName = "Common Behaviour Webapp";
+                                            mergedName = isInProgress ? "Common Behaviour Webapp on iOS/Android" : "Common Behaviour Webapp";
                                             itemsToMerge = pList.filter(p => ["on Android Chrome", "on iOS Chrome", "on iOS Safari"].includes(p.combo)).map(p => p.item);
                                         } else if (combos.includes("on iOS Chrome") && combos.includes("on iOS Safari")) {
-                                            mergedName = "Common Behaviour Webapp on iOS";
+                                            mergedName = isInProgress ? "Common Behaviour Webapp on iOS Safari/Chrome" : "Common Behaviour Webapp on iOS";
                                             itemsToMerge = pList.filter(p => ["on iOS Chrome", "on iOS Safari"].includes(p.combo)).map(p => p.item);
                                         }
                                     } else if (type === "App") {
                                         if (combos.includes("on Android") && combos.includes("on iOS")) {
-                                            mergedName = "Common Behaviour App";
+                                            mergedName = isInProgress ? "Common Behaviour App iOS/Android" : "Common Behaviour App";
                                             itemsToMerge = pList.filter(p => ["on Android", "on iOS"].includes(p.combo)).map(p => p.item);
                                         }
                                     }
                                 } else if (prefix === "Compatibility") {
                                     if (type === "Iframe") {
                                         if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome") && combos.includes("on Android Chrome")) {
-                                            mergedName = "Compatibility Iframe";
+                                            mergedName = isInProgress ? "Compatibility Iframe on iOS/Android" : "Compatibility Iframe";
                                             itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome", "on Android Chrome"].includes(p.combo)).map(p => p.item);
                                         } else if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome")) {
-                                            mergedName = "Compatibility Iframe on iOS";
+                                            mergedName = isInProgress ? "Compatibility Iframe on iOS Safari/Chrome" : "Compatibility Iframe on iOS";
                                             itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome"].includes(p.combo)).map(p => p.item);
                                         }
                                     } else if (type === "App") {
                                         if (combos.includes("on iOS") && combos.includes("on Android")) {
-                                            mergedName = "Compatibility App";
+                                            mergedName = isInProgress ? "Compatibility App iOS/Android" : "Compatibility App";
                                             itemsToMerge = pList.filter(p => ["on iOS", "on Android"].includes(p.combo)).map(p => p.item);
                                         }
                                     }
                                 } else if (prefix === "Interruption") {
                                     if (type === "Iframe") {
                                         if (combos.includes("on PC") && combos.includes("on iOS Safari") && combos.includes("on iOS Chrome") && combos.includes("on Android Chrome")) {
-                                            mergedName = "Interruption Iframe";
+                                            mergedName = isInProgress ? "Interruption Iframe on PC/iOS/Android" : "Interruption Iframe";
                                             itemsToMerge = pList.filter(p => ["on PC", "on iOS Safari", "on iOS Chrome", "on Android Chrome"].includes(p.combo)).map(p => p.item);
                                         } else if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome") && combos.includes("on Android Chrome")) {
                                             mergedName = "Interruption Iframe on iOS/Android";
                                             itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome", "on Android Chrome"].includes(p.combo)).map(p => p.item);
                                         } else if (combos.includes("on PC") && combos.includes("on iOS Safari") && combos.includes("on iOS Chrome")) {
-                                            mergedName = "Interruption Iframe on PC/iOS";
+                                            mergedName = isInProgress ? "Interruption Iframe on PC/iOS Safari/Chrome" : "Interruption Iframe on PC/iOS";
                                             itemsToMerge = pList.filter(p => ["on PC", "on iOS Safari", "on iOS Chrome"].includes(p.combo)).map(p => p.item);
                                         } else if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome")) {
-                                            mergedName = "Interruption Iframe on iOS";
+                                            mergedName = isInProgress ? "Interruption Iframe on iOS Safari/Chrome" : "Interruption Iframe on iOS";
                                             itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome"].includes(p.combo)).map(p => p.item);
                                         }
                                     } else if (type === "App") {
                                         if (combos.includes("on iOS") && combos.includes("on Android")) {
-                                            mergedName = "Interruption App";
+                                            mergedName = isInProgress ? "Interruption App iOS/Android" : "Interruption App";
+                                            itemsToMerge = pList.filter(p => ["on iOS", "on Android"].includes(p.combo)).map(p => p.item);
+                                        }
+                                    }
+                                } else if (prefix === "Betting History Auto-Delete") {
+                                    if (type === "Webapp" || type === "Iframe") {
+                                        if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome") && combos.includes("on Android Chrome")) {
+                                            mergedName = isInProgress ? `Betting History Auto-Delete ${type} on iOS/Android` : `Betting History Auto-Delete ${type}`;
+                                            itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome", "on Android Chrome"].includes(p.combo)).map(p => p.item);
+                                        } else if (combos.includes("on iOS Safari") && combos.includes("on iOS Chrome")) {
+                                            mergedName = isInProgress ? `Betting History Auto-Delete ${type} on iOS Safari/Chrome` : `Betting History Auto-Delete ${type} on iOS`;
+                                            itemsToMerge = pList.filter(p => ["on iOS Safari", "on iOS Chrome"].includes(p.combo)).map(p => p.item);
+                                        }
+                                    } else if (type === "App") {
+                                        if (combos.includes("on iOS") && combos.includes("on Android")) {
+                                            mergedName = isInProgress ? "Betting History Auto-Delete App iOS/Android" : "Betting History Auto-Delete App";
                                             itemsToMerge = pList.filter(p => ["on iOS", "on Android"].includes(p.combo)).map(p => p.item);
                                         }
                                     }
@@ -2433,26 +2450,73 @@ export default function App() {
                                     stage1Items = stage1Items.concat(pList.map(p => p.item));
                                 }
                             }
-                            if (prefix === "Common Behaviour") {
-                                let wItem = stage1Items.find(i => i.name === "Common Behaviour Webapp");
-                                let aItem = stage1Items.find(i => i.name === "Common Behaviour App");
-                                if (wItem && aItem) {
-                                    stage1Items = stage1Items.filter(i => i !== wItem && i !== aItem);
-                                    stage1Items.push({ name: "Common Behaviour Webapp/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(wItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                            if (!isInProgress) {
+                                if (prefix === "Common Behaviour") {
+                                    let wItem = stage1Items.find(i => i.name === "Common Behaviour Webapp");
+                                    let aItem = stage1Items.find(i => i.name === "Common Behaviour App");
+                                    if (wItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== wItem && i !== aItem);
+                                        stage1Items.push({ name: "Common Behaviour Webapp/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(wItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Compatibility") {
+                                    let iItem = stage1Items.find(i => i.name === "Compatibility Iframe");
+                                    let aItem = stage1Items.find(i => i.name === "Compatibility App");
+                                    if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Compatibility Iframe/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Interruption") {
+                                    let iItem = stage1Items.find(i => i.name === "Interruption Iframe");
+                                    let aItem = stage1Items.find(i => i.name === "Interruption App");
+                                    if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Interruption Iframe/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Betting History Auto-Delete") {
+                                    let wItem = stage1Items.find(i => i.name === "Betting History Auto-Delete Webapp");
+                                    let iItem = stage1Items.find(i => i.name === "Betting History Auto-Delete Iframe");
+                                    let aItem = stage1Items.find(i => i.name === "Betting History Auto-Delete App");
+                                    if (wItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== wItem && i !== aItem);
+                                        stage1Items.push({ name: "Betting History Auto-Delete Webapp/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(wItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    } else if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Betting History Auto-Delete Iframe/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
                                 }
-                            } else if (prefix === "Compatibility") {
-                                let iItem = stage1Items.find(i => i.name === "Compatibility Iframe");
-                                let aItem = stage1Items.find(i => i.name === "Compatibility App");
-                                if (iItem && aItem) {
-                                    stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
-                                    stage1Items.push({ name: "Compatibility Iframe/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
-                                }
-                            } else if (prefix === "Interruption") {
-                                let iItem = stage1Items.find(i => i.name === "Interruption Iframe");
-                                let aItem = stage1Items.find(i => i.name === "Interruption App");
-                                if (iItem && aItem) {
-                                    stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
-                                    stage1Items.push({ name: "Interruption Iframe/App", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                            } else {
+                                if (prefix === "Common Behaviour") {
+                                    let wItem = stage1Items.find(i => i.name === "Common Behaviour Webapp on iOS/Android");
+                                    let aItem = stage1Items.find(i => i.name === "Common Behaviour App iOS/Android");
+                                    if (wItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== wItem && i !== aItem);
+                                        stage1Items.push({ name: "Common Behaviour Webapp/App on iOS/Android", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(wItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Compatibility") {
+                                    let iItem = stage1Items.find(i => i.name === "Compatibility Iframe on iOS/Android");
+                                    let aItem = stage1Items.find(i => i.name === "Compatibility App iOS/Android");
+                                    if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Compatibility Iframe/App on iOS/Android", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Interruption") {
+                                    let iItem = stage1Items.find(i => i.name === "Interruption Iframe on iOS/Android");
+                                    let aItem = stage1Items.find(i => i.name === "Interruption App iOS/Android");
+                                    if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Interruption Iframe/App on iOS/Android", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
+                                } else if (prefix === "Betting History Auto-Delete") {
+                                    let wItem = stage1Items.find(i => i.name === "Betting History Auto-Delete Webapp on iOS/Android");
+                                    let iItem = stage1Items.find(i => i.name === "Betting History Auto-Delete Iframe on iOS/Android");
+                                    let aItem = stage1Items.find(i => i.name === "Betting History Auto-Delete App iOS/Android");
+                                    if (wItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== wItem && i !== aItem);
+                                        stage1Items.push({ name: "Betting History Auto-Delete Webapp/App on iOS/Android", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(wItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    } else if (iItem && aItem) {
+                                        stage1Items = stage1Items.filter(i => i !== iItem && i !== aItem);
+                                        stage1Items.push({ name: "Betting History Auto-Delete Iframe/App on iOS/Android", isMergedString: true, mergedVal: currentDisplayValue, rowOriginalIndex: Math.min(iItem.rowOriginalIndex, aItem.rowOriginalIndex), statusKey: currentStatusKey });
+                                    }
                                 }
                             }
                             subGroupItems = subGroupItems.concat(stage1Items);
