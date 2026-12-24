@@ -1399,7 +1399,7 @@ export default function App() {
         }
     };
 
-    const resolveTcMappings = async (tcsList, folderLink, token, existingFiles = null, existingTabsMap = null) => {
+    const resolveTcMappings = async (tcsList, folderLink, token, existingFiles = null, existingTabsMap = null, forceRefreshTabs = true) => {
         let files = existingFiles && existingFiles.length > 0 ? existingFiles : [];
         if (files.length === 0 && folderLink && folderLink.includes('drive.google.com')) {
             files = await fetchSpreadsheetsInFolder(folderLink, token);
@@ -1455,8 +1455,11 @@ export default function App() {
         });
 
         for (const fileId of fileIdsToLoadTabs) {
-            if (!tabsCache[fileId]) {
-                tabsCache[fileId] = await fetchTabsForSpreadsheet(fileId, token);
+            if (forceRefreshTabs || !tabsCache[fileId]) {
+                const freshTabs = await fetchTabsForSpreadsheet(fileId, token);
+                if (freshTabs.length > 0 || !tabsCache[fileId]) {
+                    tabsCache[fileId] = freshTabs;
+                }
             }
         }
         setDriveFileTabsMap(tabsCache);
@@ -1506,6 +1509,9 @@ export default function App() {
                 matchedTab = tc._preferredTab;
             } else {
                 matchedTab = findBestTabMatch(tc.name, tabs, selectedFile ? selectedFile.name : '');
+                if (tc._preferredTab && matchedTab) {
+                    saveTcMappingToCache(projectKeyUpper, tc.name, tc.selectedFileId, matchedTab);
+                }
             }
             const { _preferredTab, ...cleanTc } = tc;
             return { ...cleanTc, selectedTab: matchedTab };
@@ -1611,12 +1617,17 @@ export default function App() {
         }
 
         let tabs = driveFileTabsMap[newFileId];
-        if (!tabs) {
-            try {
-                const token = await getGoogleTokenAsync();
-                tabs = await fetchTabsForSpreadsheet(newFileId, token);
-                setDriveFileTabsMap(prev => ({ ...prev, [newFileId]: tabs }));
-            } catch (err) {
+        try {
+            const token = await getGoogleTokenAsync();
+            const freshTabs = await fetchTabsForSpreadsheet(newFileId, token);
+            if (freshTabs.length > 0) {
+                tabs = freshTabs;
+                setDriveFileTabsMap(prev => ({ ...prev, [newFileId]: freshTabs }));
+            } else if (!tabs) {
+                tabs = [];
+            }
+        } catch (err) {
+            if (!tabs) {
                 showToast("Failed to load tabs for selected file.", 'error');
                 return;
             }
