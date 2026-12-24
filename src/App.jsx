@@ -2722,7 +2722,9 @@ export default function App() {
                         if (!typeContainers[groupKey]) typeContainers[groupKey] = {};
                         if (!typeContainers[groupKey][reportTag]) typeContainers[groupKey][reportTag] = {};
                         if (!typeContainers[groupKey][reportTag][pName]) typeContainers[groupKey][reportTag][pName] = [];
-                        typeContainers[groupKey][reportTag][pName].push({ key: issue.key, summary: summary.replace(/\[.*?\]/g, '').trim() });
+                        const cleanedSummary = summary.replace(/\[.*?\]/g, '').trim();
+                        const formattedSummary = cleanedSummary && !cleanedSummary.endsWith('.') ? `${cleanedSummary}.` : cleanedSummary;
+                        typeContainers[groupKey][reportTag][pName].push({ key: issue.key, summary: formattedSummary });
                     }
                 });
 
