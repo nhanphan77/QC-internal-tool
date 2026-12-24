@@ -179,6 +179,13 @@ const parseTcPctCell = (rawCell) => {
     return isNaN(numVal) ? null : numVal;
 };
 
+const parseTcCountCell = (rawCell) => {
+    const valCell = rawCell ? rawCell.toString().trim().replace(/,/g, '') : '';
+    if (!/^\d+$/.test(valCell)) return null;
+    const numVal = parseInt(valCell, 10);
+    return isNaN(numVal) ? null : numVal;
+};
+
 const extractTcProfile = (str) => {
     const normalized = normalizeTcPhrase(str);
     const compact = normalized.replace(/[^a-z0-9]/g, '');
@@ -1310,34 +1317,62 @@ export default function App() {
             const rows = data.values || [];
 
             const passedParts = { passed: 0, na: 0, notTested: 0, warning: 0 };
+            const passedCounts = { passed: 0, na: 0, notTested: 0, warning: 0 };
             let failedVal = 0;
             let blockedVal = 0;
             let inCompletedVal = 0;
+            let failedCount = 0;
+            let blockedCount = 0;
+            let inCompletedCount = 0;
             let totalScannedPct = 0;
+            let totalScannedCount = 0;
+            const activePctOffsets = new Set();
+            const validCountOffsets = new Set();
 
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
 
                 if (isMultiCol) {
-                    const offsets = [2, 4, 6];
+                    const columnPairs = [
+                        { countOffset: 1, pctOffset: 2 },
+                        { countOffset: 3, pctOffset: 4 },
+                        { countOffset: 5, pctOffset: 6 }
+                    ];
                     for (let c = 0; c < row.length; c++) {
                         const statusKey = classifyTcStatusLabel(row[c]);
                         if (!statusKey) continue;
 
-                        for (const offset of offsets) {
-                            const numVal = parseTcPctCell(row[c + offset]);
-                            if (numVal === null) continue;
+                        for (const { countOffset, pctOffset } of columnPairs) {
+                            const pctVal = parseTcPctCell(row[c + pctOffset]);
+                            if (pctVal === null) continue;
 
-                            totalScannedPct += numVal;
+                            activePctOffsets.add(pctOffset);
+                            totalScannedPct += pctVal;
 
                             if (statusKey === 'passed' || statusKey === 'na' || statusKey === 'notTested' || statusKey === 'warning') {
-                                passedParts[statusKey] += numVal;
+                                passedParts[statusKey] += pctVal;
                             } else if (statusKey === 'failed') {
-                                failedVal += numVal;
+                                failedVal += pctVal;
                             } else if (statusKey === 'blocked') {
-                                blockedVal += numVal;
+                                blockedVal += pctVal;
                             } else if (statusKey === 'incomplete') {
-                                inCompletedVal += numVal;
+                                inCompletedVal += pctVal;
+                            }
+
+                            const countVal = parseTcCountCell(row[c + countOffset]);
+                            if (countVal !== null) {
+                                validCountOffsets.add(countOffset);
+                                totalScannedCount += countVal;
+
+                                if (statusKey === 'passed' || statusKey === 'na' || statusKey === 'notTested' || statusKey === 'warning') {
+                                    passedCounts[statusKey] += countVal;
+                                } else if (statusKey === 'failed') {
+                                    failedCount += countVal;
+                                } else if (statusKey === 'blocked') {
+                                    blockedCount += countVal;
+                                } else if (statusKey === 'incomplete') {
+                                    inCompletedCount += countVal;
+                                }
                             }
                         }
                     }
@@ -1366,18 +1401,36 @@ export default function App() {
                 }
             }
 
-            const totalScannedRounded = Number(totalScannedPct.toFixed(2));
-            const warning = totalScannedRounded < 100
+            const divisor = isMultiCol ? (activePctOffsets.size || 1) : 1;
+            const totalScannedRounded = Number((totalScannedPct / divisor).toFixed(2));
+            const threshold = isMultiCol ? 99.9 : 100;
+            const warning = totalScannedRounded < threshold
                 ? `Total scanned % in TC file is ${totalScannedRounded}% (less than 100%)`
                 : '';
 
-            const totalPassed = Number((passedParts.passed + passedParts.na + passedParts.notTested + passedParts.warning).toFixed(2));
-            failedVal = Number(failedVal.toFixed(2));
-            blockedVal = Number(blockedVal.toFixed(2));
-            inCompletedVal = Number(inCompletedVal.toFixed(2));
+            let totalPassed = 0;
+            const canUseCounts =
+                isMultiCol &&
+                activePctOffsets.size > 0 &&
+                validCountOffsets.size === activePctOffsets.size &&
+                totalScannedCount > 0;
+
+            if (canUseCounts) {
+                const totalPassedCount = passedCounts.passed + passedCounts.na + passedCounts.notTested + passedCounts.warning;
+                totalPassed = Number(((totalPassedCount / totalScannedCount) * 100).toFixed(2));
+                failedVal = Number(((failedCount / totalScannedCount) * 100).toFixed(2));
+                blockedVal = Number(((blockedCount / totalScannedCount) * 100).toFixed(2));
+                inCompletedVal = Number(((inCompletedCount / totalScannedCount) * 100).toFixed(2));
+            } else {
+                totalPassed = Number(((passedParts.passed + passedParts.na + passedParts.notTested + passedParts.warning) / divisor).toFixed(2));
+                failedVal = Number((failedVal / divisor).toFixed(2));
+                blockedVal = Number((blockedVal / divisor).toFixed(2));
+                inCompletedVal = Number((inCompletedVal / divisor).toFixed(2));
+            }
+
             const totalKnown = Number((totalPassed + failedVal + blockedVal + inCompletedVal).toFixed(2));
 
-            if (totalKnown > 0 && totalKnown < 100 && inCompletedVal === 0) {
+            if (totalKnown > 0 && totalKnown < threshold && inCompletedVal === 0) {
                 inCompletedVal = Number((100 - totalKnown).toFixed(2));
             }
 
@@ -1509,7 +1562,7 @@ export default function App() {
                 matchedTab = tc._preferredTab;
             } else {
                 matchedTab = findBestTabMatch(tc.name, tabs, selectedFile ? selectedFile.name : '');
-                if (tc._preferredTab && matchedTab) {
+                if (tc._preferredTab && tabs.length > 0) {
                     saveTcMappingToCache(projectKeyUpper, tc.name, tc.selectedFileId, matchedTab);
                 }
             }
