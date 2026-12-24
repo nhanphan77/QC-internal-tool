@@ -2290,22 +2290,25 @@ export default function App() {
 
                 if (rawSheetItems.length > 0) {
                     let normalizedItems = rawSheetItems.map(item => {
-                        let lower = item.name.toLowerCase();
-                        let finalName = item.name;
+                        let cleanedName = (item.name || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/[\s\u00A0]+/g, ' ').trim();
+                        let lower = cleanedName.toLowerCase();
+                        let compact = lower.replace(/[^a-z0-9]/g, '');
+                        let hasPc = /(^|[^a-z0-9])pc([^a-z0-9]|$)/.test(lower);
+                        let finalName = cleanedName;
                         let prefix = "";
-                        if (lower.includes("common behaviour") || lower.includes("common behavior")) prefix = "Common Behaviour";
-                        else if (lower.includes("compatibility") || lower.includes("compat")) prefix = "Compatibility";
-                        else if (lower.includes("interruption")) prefix = "Interruption";
-                        else if (lower.includes("betting history Auto-Delete") || lower.includes("bet history Auto-Delete")) prefix = "Betting History Auto-Delete";
+                        if (compact.includes("commonbehaviour") || compact.includes("commonbehavior")) prefix = "Common Behaviour";
+                        else if (compact.includes("compatibility") || compact.includes("compat")) prefix = "Compatibility";
+                        else if (compact.includes("interruption")) prefix = "Interruption";
+                        else if (lower.includes("betting history auto-delete")) prefix = "Betting History Auto-Delete";
                         else if (lower.includes("uat")) prefix = "UAT";
 
                         if (prefix && prefix !== "UAT") {
-                            let type = lower.includes("webapp") ? "Webapp" : (lower.includes("iframe") ? "Iframe" : "App");
-                            let os = lower.includes("ios") ? "iOS" : (lower.includes("android") ? "Android" : (lower.includes("pc") ? "PC" : ""));
-                            let browser = lower.includes("safari") ? "Safari" : (lower.includes("chrome") ? "Chrome" : "");
-                            if (prefix === "Interruption" && !lower.includes("app")) type = "Iframe";
-                            if (prefix === "Compatibility" && !lower.includes("app")) type = "Iframe";
-                            if (lower.includes("pc")) type = "Iframe";
+                            let type = compact.includes("webapp") ? "Webapp" : (compact.includes("iframe") ? "Iframe" : "App");
+                            let os = compact.includes("ios") ? "iOS" : (compact.includes("android") ? "Android" : (hasPc ? "PC" : ""));
+                            let browser = compact.includes("safari") ? "Safari" : (compact.includes("chrome") ? "Chrome" : "");
+                            if (prefix === "Interruption" && !compact.includes("app")) type = "Iframe";
+                            if (prefix === "Compatibility" && !compact.includes("app")) type = "Iframe";
+                            if (hasPc) type = "Iframe";
                             if (type === "Iframe" && os === "Android" && !browser) browser = "Chrome";
                             if (type === "Webapp" && os === "Android" && !browser) browser = "Chrome";
                             if (os) {
@@ -2313,8 +2316,8 @@ export default function App() {
                                 else finalName = prefix + " " + type + " on " + os;
                             }
                         } else if (prefix === "UAT") {
-                            if (lower.includes("iframe")) finalName = "UAT Iframe";
-                            else if (lower.includes("app") && !lower.includes("webapp")) finalName = "UAT App";
+                            if (compact.includes("iframe")) finalName = "UAT Iframe";
+                            else if (compact.includes("app") && !compact.includes("webapp")) finalName = "UAT App";
                             else finalName = "UAT";
                         }
                         return { ...item, name: finalName };
@@ -2359,7 +2362,7 @@ export default function App() {
                             }
                             let parsedItems = currentPrefixItems.map(item => {
                                 let remainder = item.name.slice(prefix.length).trim();
-                                let words = remainder.split(' ');
+                                let words = remainder.split(/\s+/);
                                 let type = words[0];
                                 let combo = words.slice(1).join(' ');
                                 return { item, type, combo };
