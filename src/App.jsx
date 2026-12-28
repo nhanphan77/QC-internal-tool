@@ -690,6 +690,12 @@ export default function App() {
     const syncTimeoutRef = useRef(null);
     const isGeneratingRef = useRef(false);
     const previewTextareaRef = useRef(null);
+    const siteHeaderRef = useRef(null);
+    const previewHeaderRef = useRef(null);
+    const previewBodyRef = useRef(null);
+
+    const [headerHeight, setHeaderHeight] = useState(49);
+    const [isPreviewTall, setIsPreviewTall] = useState(false);
 
     const outputReport = useMemo(() => assembleReport(reportSections), [reportSections]);
     const hasEditedSections = useMemo(
@@ -743,6 +749,33 @@ export default function App() {
         window.addEventListener('resize', resize);
         return () => window.removeEventListener('resize', resize);
     }, [editingSectionId, reportSections]);
+
+    useLayoutEffect(() => {
+        const measure = () => {
+            const hHeight = siteHeaderRef.current ? Math.ceil(siteHeaderRef.current.getBoundingClientRect().height) : 49;
+            setHeaderHeight(prev => (prev === hHeight ? prev : hHeight));
+
+            const pHeaderH = previewHeaderRef.current ? previewHeaderRef.current.offsetHeight : 0;
+            const pBodyH = previewBodyRef.current ? previewBodyRef.current.offsetHeight : 0;
+            const naturalCardH = pHeaderH + pBodyH + 2;
+            const availableH = window.innerHeight - (hHeight + 16) - 16;
+            const tall = naturalCardH > availableH;
+            setIsPreviewTall(prev => (prev === tall ? prev : tall));
+        };
+
+        measure();
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+        if (observer) {
+            if (siteHeaderRef.current) observer.observe(siteHeaderRef.current);
+            if (previewHeaderRef.current) observer.observe(previewHeaderRef.current);
+            if (previewBodyRef.current) observer.observe(previewBodyRef.current);
+        }
+        window.addEventListener('resize', measure);
+        return () => {
+            if (observer) observer.disconnect();
+            window.removeEventListener('resize', measure);
+        };
+    }, [reportSections, editingSectionId, workspaces.length, jiraToken]);
 
     useEffect(() => {
         if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -3059,10 +3092,11 @@ export default function App() {
     const boardOptions = availableBoards.map(b => ({ value: String(b.id), label: `${b.name} (${b.id})` }));
     const activeWorkspace = workspaces.find(ws => ws.id === jiraCloudId) || workspaces[0];
     const activeWorkspaceLabel = activeWorkspace ? `${activeWorkspace.name} (${extractDomain(activeWorkspace.url)})` : 'Select Workspace';
+    const stickyOffset = headerHeight + 16;
 
     return (
         <div className="min-h-screen w-full bg-[#EDF5FC] text-slate-800 font-sans pb-10">
-            <header className="sticky top-0 z-30 w-full bg-white/90 backdrop-blur-md border-b border-sky-200/75 px-4 py-2">
+            <header ref={siteHeaderRef} className="sticky top-0 z-30 w-full bg-white/90 backdrop-blur-md border-b border-sky-200/75 px-4 py-2">
                 <div className="w-full flex flex-wrap justify-between items-center gap-3">
                     <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 border border-sky-200/90 flex items-center justify-center">
@@ -3129,7 +3163,7 @@ export default function App() {
             </header>
 
             <div className="w-full px-4 pt-4">
-                <main className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <main className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                     <div className="lg:col-span-7 flex flex-col gap-4">
                         <section className="bg-white/95 border border-sky-200/80 rounded-xl p-4 shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col gap-3">
                             <div className="flex items-center gap-2 pb-2 border-b border-sky-100">
@@ -3838,8 +3872,15 @@ export default function App() {
                     </div>
 
                     <aside className="lg:col-span-5 min-w-0">
-                        <div className="bg-white/95 border border-sky-200/80 rounded-xl shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col">
-                            <div className="px-4 py-3 border-b border-sky-200/75 bg-sky-50/60 rounded-t-xl flex items-center justify-between gap-2 shrink-0">
+                        <div
+                            style={!isPreviewTall ? { top: stickyOffset } : undefined}
+                            className={`${isPreviewTall ? 'lg:min-h-full bg-[#E5F0F9]/75' : 'lg:sticky bg-white/95'} border border-sky-200/80 rounded-xl shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col`}
+                        >
+                            <div
+                                ref={previewHeaderRef}
+                                style={isPreviewTall ? { top: stickyOffset } : undefined}
+                                className={`${isPreviewTall ? "relative lg:sticky z-20 -mt-px -mx-px border-t border-x border-sky-200/80 bg-[#F0F7FC] lg:before:content-[''] lg:before:block lg:before:absolute lg:before:-top-4 lg:before:-left-px lg:before:-right-px lg:before:h-7 lg:before:bg-[#EDF5FC] lg:before:-z-10" : 'bg-sky-50/60'} px-4 py-3 border-b border-sky-200/75 rounded-t-xl flex items-center justify-between gap-2 shrink-0`}
+                            >
                                 <div className="flex items-center gap-2 min-w-0">
                                     <span className={`w-2 h-2 rounded-full shrink-0 ${outputReport ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
                                     <h2 className="text-xs font-bold text-sky-950 truncate">Live Report Preview</h2>
@@ -3878,7 +3919,8 @@ export default function App() {
                                 </div>
                             </div>
 
-                            <div className="p-3 bg-[#E5F0F9]/75 rounded-b-xl space-y-2.5">
+                            <div className="flex-1 bg-[#E5F0F9]/75 rounded-b-xl">
+                                <div ref={previewBodyRef} className="p-3 space-y-2.5">
                                 {reportSections.length > 0 ? (
                                     <>
                                         {hasEditedSections && (
@@ -3962,6 +4004,7 @@ export default function App() {
                                         </p>
                                     </div>
                                 )}
+                                </div>
                             </div>
                         </div>
                     </aside>
