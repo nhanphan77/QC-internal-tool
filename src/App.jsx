@@ -5,12 +5,11 @@ const GOOGLE_CLIENT_ID = "149310433677-4qv9hp52p00s4csq1eb1trj23nsiu945.apps.goo
 const ATLASSIAN_CLIENT_ID = "OULWq49W7enCX1cVWMFtRTlj2axvx0Ge";
 
 const DEFAULT_SCOPES = [
-    "Logic", "Logic UI", "UI", "Specific UI", "Data", "Promotion",
+    "Gameplay", "Specific UI", "Data", "Promotion",
     "Interruption", "Sound", "Tutorial/Trial", "Compatibility",
     "OBF", "Performance", "Betfail", "Ban & Maintainance",
     "Common Behaviour", "Betting History Auto-Delete",
-    "UAT", "UAT/Happy case", "Symbol mapping", "Adhoc",
-    "Regression Test", "Check Feedback", "Crosscheck"
+    "RCT", "Happy Case", "Data (Min Payout)", "Regression Test", "Check Feedback", "Crosscheck"
 ];
 
 const sortScopes = (list) => [...list].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
