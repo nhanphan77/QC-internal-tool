@@ -608,12 +608,19 @@ export default function App() {
         return Array.isArray(initialSession.customIframesData) ? initialSession.customIframesData.join('\n') : initialSession.customIframesData;
     });
 
-    const [scopesList, setScopesList] = useState(() => {
-        if (Array.isArray(initialSession.scopesList)) {
-            return sortScopes(Array.from(new Set([...DEFAULT_SCOPES, ...initialSession.scopesList.map(s => s.trim()).filter(Boolean)])));
+    const [customScopes, setCustomScopes] = useState(() => {
+        if (Array.isArray(initialSession.customScopes)) {
+            return Array.from(new Set(initialSession.customScopes.map(s => s.trim()).filter(Boolean)));
         }
-        return sortScopes(DEFAULT_SCOPES);
+        return [];
     });
+
+    const scopesList = useMemo(() => {
+        const cleanedCustom = customScopes.filter(
+            c => !DEFAULT_SCOPES.some(d => d.toLowerCase() === c.toLowerCase())
+        );
+        return sortScopes(Array.from(new Set([...DEFAULT_SCOPES, ...cleanedCustom])));
+    }, [customScopes]);
     const [checkedScopesMap, setCheckedScopesMap] = useState(() => {
         if (initialSession.checkedScopes) return initialSession.checkedScopes;
         const initMap = {};
@@ -1181,7 +1188,7 @@ export default function App() {
         const config = {
             sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
             qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
-            scopesList, checkedScopes: checkedScopesMap,
+            customScopes, checkedScopes: checkedScopesMap,
             jiraIssueTypesList, checkedIssueTypesMap,
             jiraStatusesList: jiraStatuses, checkedJiraStatuses_B: checkedJiraB,
             checkedJiraStatuses_Unverified: checkedJiraUnverified, checkedJiraStatuses_Pending: checkedJiraPending,
@@ -1198,7 +1205,7 @@ export default function App() {
     }, [
         sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
         qcNames, testingStatus, chkCustomNote, customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
-        scopesList, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
+        customScopes, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
         epicOptions, epicTasksList, selectedEpicKey, selectedTaskKey,
         availableBoards, selectedBoardId, scannedJiraIssues,
@@ -1949,14 +1956,14 @@ export default function App() {
     const handleAddScope = () => {
         const val = newScopeInput.trim();
         if (val && !scopesList.some(s => s.toLowerCase() === val.toLowerCase())) {
-            setScopesList(prev => sortScopes([...prev, val]));
+            setCustomScopes(prev => [...prev, val]);
             setCheckedScopesMap(prev => ({ ...prev, [val]: true }));
             setNewScopeInput('');
         }
     };
 
     const handleDeleteScope = (scope) => {
-        setScopesList(prev => prev.filter(s => s !== scope));
+        setCustomScopes(prev => prev.filter(s => s !== scope));
         setCheckedScopesMap(prev => {
             const next = { ...prev };
             delete next[scope];
