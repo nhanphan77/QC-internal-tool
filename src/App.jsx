@@ -54,15 +54,6 @@ const getFilterBadgeClass = (active, total) => {
     return 'bg-sky-100/80 text-sky-800 border-sky-200';
 };
 
-const formatGameVersionStr = (raw) =>
-    (raw || '')
-        .trim()
-        .split('/')
-        .map(v => v.trim())
-        .filter(Boolean)
-        .map(v => (v.toLowerCase().startsWith('v') ? 'v' + v.slice(1) : 'v' + v))
-        .join('/');
-
 const assembleReport = (sections) => {
     if (!sections || sections.length === 0) return '';
     const header = sections.find(s => s.id === 'header')?.content?.trim() || '';
@@ -599,22 +590,11 @@ export default function App() {
     const [qcNames, setQcNames] = useState(() => initialSession.qcNames || '');
     const [testingStatus, setTestingStatus] = useState(() => initialSession.testingStatus !== undefined ? initialSession.testingStatus : 'In-testing');
 
-    const [gameVersions, setGameVersions] = useState(() => {
-        if (Array.isArray(initialSession.gameVersions) && initialSession.gameVersions.length > 0) {
-            return initialSession.gameVersions;
-        }
-        return [{
-            label: '',
-            version: initialSession.versionGame || '',
-            date: initialSession.dateGame || ''
-        }];
-    });
+    const [versionGame, setVersionGame] = useState(() => initialSession.versionGame || '');
+    const [dateGame, setDateGame] = useState(() => initialSession.dateGame || '');
     const [versionApp, setVersionApp] = useState(() => initialSession.versionApp || '');
     const [dateApp, setDateApp] = useState(() => initialSession.dateApp || '');
     const [cocosVersion, setCocosVersion] = useState(() => initialSession.cocosVersion || '');
-    const [chkVersionGame, setChkVersionGame] = useState(() => initialSession.chkVersionGame !== false);
-    const [chkGameEngine, setChkGameEngine] = useState(() => initialSession.chkGameEngine !== false);
-    const [chkEnv, setChkEnv] = useState(() => initialSession.chkEnv !== false);
 
     const [chkIframe, setChkIframe] = useState(() => initialSession.chkIframe !== false);
     const [chkWebapp, setChkWebapp] = useState(() => !!initialSession.chkWebapp);
@@ -706,13 +686,6 @@ export default function App() {
     const boardIdRef = useRef(null);
     const reportNameRef = useRef(null);
     const workspaceDropdownRef = useRef(null);
-    const taskKeyRef = useRef(null);
-    const platformsRef = useRef(null);
-    const scopesRef = useRef(null);
-    const jiraStatusesRef = useRef(null);
-    const issueTypesRef = useRef(null);
-    const prioritiesRef = useRef(null);
-    const jiraTagsRef = useRef(null);
 
     const syncTimeoutRef = useRef(null);
     const isGeneratingRef = useRef(false);
@@ -1269,8 +1242,7 @@ export default function App() {
 
     useEffect(() => {
         const config = {
-            sheetName, sheetTabName, dateReport, customReportName, gameVersions, versionApp, dateApp, cocosVersion,
-            chkVersionGame, chkGameEngine, chkEnv,
+            sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
             qcNames, testingStatus, chkCustomNote, customNotes: customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
             customScopes, checkedScopes: checkedScopesMap,
             jiraIssueTypesList, checkedIssueTypesMap,
@@ -1287,8 +1259,7 @@ export default function App() {
             console.warn("Could not persist session state:", e);
         }
     }, [
-        sheetName, sheetTabName, dateReport, customReportName, gameVersions, versionApp, dateApp, cocosVersion,
-        chkVersionGame, chkGameEngine, chkEnv,
+        sheetName, sheetTabName, dateReport, customReportName, versionGame, dateGame, versionApp, dateApp, cocosVersion,
         qcNames, testingStatus, chkCustomNote, customNotesData, chkIframe, chkCustomIframe, customIframesData, chkWebapp, chkApptek, chkPreprod, linkShared, linkPreprod,
         customScopes, checkedScopesMap, jiraIssueTypesList, checkedIssueTypesMap, jiraStatuses, checkedJiraB, checkedJiraUnverified, checkedJiraPending,
         jiraTagsList, checkedJiraTagsMap, jiraPrioritiesList, checkedPrioritiesMap, availableSheetTabs,
@@ -1959,21 +1930,14 @@ export default function App() {
         const newMap = {};
         jiraIssueTypesList.forEach(t => { newMap[t] = selectAll; });
         setCheckedIssueTypesMap(newMap);
-        if (selectAll && jiraIssueTypesList.length > 0) {
-            setFormErrors(prev => prev.filter(err => err !== "Worktypes (at least 1)"));
-        }
     };
 
     const toggleAllJiraCategory = (category, selectAll) => {
         const targetList = jiraStatuses;
         const newMap = {};
         targetList.forEach(s => { newMap[s] = selectAll; });
-        if (category === 'B') {
-            setCheckedJiraB(newMap);
-            if (selectAll && targetList.length > 0) {
-                setFormErrors(prev => prev.filter(err => err !== "Jira Statuses (at least 1)"));
-            }
-        } else if (category === 'Unverified') setCheckedJiraUnverified(newMap);
+        if (category === 'B') setCheckedJiraB(newMap);
+        else if (category === 'Unverified') setCheckedJiraUnverified(newMap);
         else if (category === 'Pending') setCheckedJiraPending(newMap);
     };
 
@@ -1983,27 +1947,18 @@ export default function App() {
             filteredJiraTagsList.forEach(t => { newMap[t] = selectAll; });
             return newMap;
         });
-        if (selectAll && filteredJiraTagsList.length > 0) {
-            setFormErrors(prev => prev.filter(err => err !== "Tags [Type] (at least 1)"));
-        }
     };
 
     const toggleAllPriorities = (selectAll) => {
         const newMap = {};
         jiraPrioritiesList.forEach(p => { newMap[p] = selectAll; });
         setCheckedPrioritiesMap(newMap);
-        if (selectAll && jiraPrioritiesList.length > 0) {
-            setFormErrors(prev => prev.filter(err => err !== "Priorities (at least 1)"));
-        }
     };
 
     const toggleAllScopes = (selectAll) => {
         const newMap = {};
         scopesList.forEach(s => { newMap[s] = selectAll; });
         setCheckedScopesMap(newMap);
-        if (selectAll && scopesList.length > 0) {
-            setFormErrors(prev => prev.filter(err => err !== "Scope of Testing (at least 1)"));
-        }
     };
 
     const executeCopy = () => {
@@ -2054,60 +2009,12 @@ export default function App() {
         setCustomNotesData(prev => prev.filter((_, i) => i !== index));
     };
 
-    const handleAddGameVersion = () => {
-        setGameVersions(prev => [...prev, { label: '', version: '', date: '' }]);
-    };
-
-    const handleGameVersionChange = (index, field, val) => {
-        const next = [...gameVersions];
-        next[index] = { ...next[index], [field]: val };
-        setGameVersions(next);
-        const hasAny = next.some(g => g.version.trim() !== '');
-        const hasHalf = next.some(g => g.label.trim() !== '' && g.version.trim() === '');
-        if (hasAny && !hasHalf) {
-            setFormErrors(prev => prev.filter(err => err !== "Game Version"));
-        }
-    };
-
-    const handleGameVersionDelete = (index) => {
-        const next = gameVersions.filter((_, i) => i !== index);
-        const normalized = next.length === 0
-            ? [{ label: '', version: '', date: '' }]
-            : (next.length === 1 ? [{ ...next[0], label: '' }] : next);
-        setGameVersions(normalized);
-        const hasAny = normalized.some(g => g.version.trim() !== '');
-        const hasHalf = normalized.some(g => g.label.trim() !== '' && g.version.trim() === '');
-        if (hasAny && !hasHalf) {
-            setFormErrors(prev => prev.filter(err => err !== "Game Version"));
-        }
-    };
-
-    const scrollToError = (ref) => {
-        const el = ref?.current;
-        if (!el) return;
-
-        const headerOffset = (siteHeaderRef.current?.getBoundingClientRect().height || 49) + 24;
-        const rect = el.getBoundingClientRect();
-
-        if (rect.height < window.innerHeight * 0.6) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        } else {
-            const targetTop = Math.max(0, rect.top + window.scrollY - headerOffset);
-            window.scrollTo({ top: targetTop, behavior: 'smooth' });
-        }
-
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.getAttribute('tabindex') === '0') {
-            el.focus({ preventScroll: true });
-        }
-    };
-
     const handleAddScope = () => {
         const val = newScopeInput.trim();
         if (val && !scopesList.some(s => s.toLowerCase() === val.toLowerCase())) {
             setCustomScopes(prev => [...prev, val]);
             setCheckedScopesMap(prev => ({ ...prev, [val]: true }));
             setNewScopeInput('');
-            setFormErrors(prev => prev.filter(err => err !== "Scope of Testing (at least 1)"));
         }
     };
 
@@ -2149,6 +2056,7 @@ export default function App() {
         }
         const projectKeysInput = sheetName.split(',').map(k => k.trim()).filter(Boolean);
         const qcNamesInput = qcNames.trim();
+        const versionGameInput = versionGame.trim();
         const versionAppInput = versionApp.trim();
         const rawCocosInput = cocosVersion.trim().replace(/^cocos\s*:?\s*/i, '');
         const normalizedCocosVersion = rawCocosInput
@@ -2172,10 +2080,8 @@ export default function App() {
         if (!customReportNameInput) errors.push("Report Name");
         if (!sheetTabNameInput || sheetTabNameInput.length === 0) errors.push("Sheet Tab Name");
         if (!qcNamesInput) errors.push("QC Team");
-        const hasAnyVersion = gameVersions.some(g => g.version.trim() !== '');
-        const hasHalfFilledRow = gameVersions.some(g => g.label.trim() !== '' && g.version.trim() === '');
-        if (chkVersionGame && (!hasAnyVersion || hasHalfFilledRow)) errors.push("Game Version");
-        if (chkGameEngine && !normalizedCocosVersion) errors.push("Game Engine (Cocos)");
+        if (!versionGameInput) errors.push("Game Version");
+        if (!normalizedCocosVersion) errors.push("Game Engine (Cocos)");
         if (isAppRequired && !versionAppInput) errors.push("App Version");
         if (!chkIframe && !chkWebapp && !chkApptek && !chkPreprod) errors.push("Platforms & Links (at least 1)");
         if (selectedScopes.length === 0) errors.push("Scope of Testing (at least 1)");
@@ -2198,29 +2104,14 @@ export default function App() {
 
         if (errors.length > 0) {
             showToast("Missing required fields: " + errors.join(', '), 'error');
-
-            const errorRefMap = [
-                ["Project Key", projectKeyRef],
-                ["Board ID", boardIdRef],
-                ["Target Task / [QC] Bugs List", taskKeyRef],
-                ["Sheet Tab Name", sheetTabNameRef],
-                ["Report Name", reportNameRef],
-                ["Game Engine (Cocos)", cocosVersionRef],
-                ["QC Team", qcTeamRef],
-                ["Game Version", gameVersionRef],
-                ["Platforms & Links (at least 1)", platformsRef],
-                ["App Version", appVersionRef],
-                ["Scope of Testing (at least 1)", scopesRef],
-                ["Jira Statuses (at least 1)", jiraStatusesRef],
-                ["Worktypes (at least 1)", issueTypesRef],
-                ["Priorities (at least 1)", prioritiesRef],
-                ["Tags [Type] (at least 1)", jiraTagsRef]
-            ];
-
-            const firstMissing = errorRefMap.find(([msg, ref]) => errors.includes(msg) && ref.current);
-            if (firstMissing) {
-                scrollToError(firstMissing[1]);
-            }
+            if (errors.includes("Project Key") && projectKeyRef.current) projectKeyRef.current.focus();
+            else if (errors.includes("Board ID") && boardIdRef.current) boardIdRef.current.focus();
+            else if (errors.includes("Sheet Tab Name") && sheetTabNameRef.current) sheetTabNameRef.current.focus();
+            else if (errors.includes("Report Name") && reportNameRef.current) reportNameRef.current.focus();
+            else if (errors.includes("QC Team") && qcTeamRef.current) qcTeamRef.current.focus();
+            else if (errors.includes("Game Version") && gameVersionRef.current) gameVersionRef.current.focus();
+            else if (errors.includes("Game Engine (Cocos)") && cocosVersionRef.current) cocosVersionRef.current.focus();
+            else if (errors.includes("App Version") && appVersionRef.current) appVersionRef.current.focus();
             return;
         }
 
@@ -2841,19 +2732,6 @@ export default function App() {
                         return;
                     }
 
-                    const summary = issue.fields.summary || '';
-                    const allTags = extractAllTags(summary);
-
-                    let tag = allTags[0];
-                    if (jiraTagsList.length > 0) {
-                        const matchedCheckedTags = allTags.filter(t => checkedJiraTagsMap[t]);
-                        if (matchedCheckedTags.length === 0) {
-                            return;
-                        }
-                        const scopeSet = new Set(scopesList.map(s => s.trim().toUpperCase()));
-                        tag = matchedCheckedTags.find(t => scopeSet.has(t)) || matchedCheckedTags[0];
-                    }
-
                     totalBoardTickets++;
 
                     let isValidStatus = false;
@@ -2865,6 +2743,19 @@ export default function App() {
                     }
 
                     if (isValidStatus) {
+                        const summary = issue.fields.summary || '';
+                        const allTags = extractAllTags(summary);
+
+                        let tag = allTags[0];
+                        if (jiraTagsList.length > 0) {
+                            const matchedCheckedTags = allTags.filter(t => checkedJiraTagsMap[t]);
+                            if (matchedCheckedTags.length === 0) {
+                                return;
+                            }
+                            const scopeSet = new Set(scopesList.map(s => s.trim().toUpperCase()));
+                            tag = matchedCheckedTags.find(t => scopeSet.has(t)) || matchedCheckedTags[0];
+                        }
+
                         let pName = (issue.fields.priority && issue.fields.priority.name) ? issue.fields.priority.name.trim() : 'Unknown';
                         pName = pName.charAt(0).toUpperCase() + pName.slice(1).toLowerCase();
 
@@ -3041,44 +2932,23 @@ export default function App() {
             let finalReportName = customReportName.trim() ? customReportName.trim() : baseBoardName;
             let customHeader = `Report for ${finalReportName} (${inputReportDate})\n`;
 
-            if (chkVersionGame) {
-                const filledGameVersions = gameVersions
-                    .map(g => ({
-                        label: (g.label || '').trim(),
-                        version: formatGameVersionStr(g.version),
-                        date: formatDate(g.date, currentDateStr)
-                    }))
-                    .filter(g => g.version);
-
-                if (filledGameVersions.length === 1) {
-                    const g = filledGameVersions[0];
-                    customHeader += g.label
-                        ? `Version game: ${g.label}: ${g.version} (${g.date})\n`
-                        : `Version game: ${g.version} (${g.date})\n`;
-                } else if (filledGameVersions.length > 1) {
-                    customHeader += `Version game:\n`;
-                    filledGameVersions.forEach(g => {
-                        customHeader += g.label
-                            ? `- ${g.label}: ${g.version} (${g.date})\n`
-                            : `- ${g.version} (${g.date})\n`;
-                    });
-                }
+            if (versionGameInput) {
+                const vGame = versionGameInput.split('/').map(v => v.trim().toLowerCase().startsWith('v') ? v.trim() : 'v' + v.trim()).join('/');
+                customHeader += `Version game: ${vGame} (${formatDate(dateGame, currentDateStr)})\n`;
             }
             if (chkApptek && versionAppInput) {
                 const vApp = versionAppInput.split('/').map(v => v.trim().toLowerCase().startsWith('v') ? v.trim() : 'v' + v.trim()).join('/');
                 customHeader += `Version App: ${vApp}\n`;
             }
-            if (chkGameEngine && normalizedCocosVersion) {
+            if (normalizedCocosVersion) {
                 customHeader += `Game Engine: Cocos ${normalizedCocosVersion}\n`;
             }
-            if (chkEnv) {
-                let envParts = [];
-                if (chkIframe) envParts.push("Iframe");
-                if (chkWebapp) envParts.push("Webapp");
-                if (chkApptek) envParts.push("App");
-                if (envParts.length > 0) {
-                    customHeader += `Env: ${envParts.join('/')} - Internal Staging\n`;
-                }
+            let envParts = [];
+            if (chkIframe) envParts.push("Iframe");
+            if (chkWebapp) envParts.push("Webapp");
+            if (chkApptek) envParts.push("App");
+            if (envParts.length > 0) {
+                customHeader += `Env: ${envParts.join('/')} - Internal Staging\n`;
             }
 
             let linksCollected = [];
@@ -3394,16 +3264,12 @@ export default function App() {
                                         {isLoadingTasks && <span className="text-[10px] text-sky-600 animate-pulse font-semibold">Loading...</span>}
                                     </div>
                                     <SearchableDropdown
-                                        ref={taskKeyRef}
                                         isMulti={true}
                                         options={epicTasksList}
                                         value={selectedTaskKey}
                                         onChange={val => {
                                             setSelectedTaskKey(val);
                                             syncSubTaskMetadata(val);
-                                            if (val && val.length > 0) {
-                                                setFormErrors(prev => prev.filter(err => err !== "Target Task / [QC] Bugs List"));
-                                            }
                                         }}
                                         placeholder={isLoadingTasks ? "Loading tasks..." : "Select Task (Default [QC] Bug List)..."}
                                         isError={formErrors.includes("Target Task / [QC] Bugs List")}
@@ -3476,45 +3342,9 @@ export default function App() {
                         </section>
 
                         <section className="bg-white/95 border border-sky-200/80 rounded-xl p-4 shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col gap-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-sky-100">
-                                <div className="flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-sky-100/80 text-sky-700 text-[11px] font-bold flex items-center justify-center border border-sky-200/80">2</span>
-                                    <h2 className="text-xs font-bold text-sky-950">Report & Environments</h2>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            const next = !chkVersionGame;
-                                            setChkVersionGame(next);
-                                            if (!next) setFormErrors(prev => prev.filter(err => err !== "Game Version"));
-                                        }}
-                                        className={`px-2.5 py-0.5 rounded-md text-[11px] transition-all flex items-center gap-1 ${chkVersionGame ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-500 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}
-                                    >
-                                        {chkVersionGame && <span className="text-[9px] font-extrabold">✓</span>}
-                                        <span>Version game</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            const next = !chkGameEngine;
-                                            setChkGameEngine(next);
-                                            if (!next) setFormErrors(prev => prev.filter(err => err !== "Game Engine (Cocos)"));
-                                        }}
-                                        className={`px-2.5 py-0.5 rounded-md text-[11px] transition-all flex items-center gap-1 ${chkGameEngine ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-500 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}
-                                    >
-                                        {chkGameEngine && <span className="text-[9px] font-extrabold">✓</span>}
-                                        <span>Game Engine</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setChkEnv(!chkEnv)}
-                                        className={`px-2.5 py-0.5 rounded-md text-[11px] transition-all flex items-center gap-1 ${chkEnv ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-500 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}
-                                    >
-                                        {chkEnv && <span className="text-[9px] font-extrabold">✓</span>}
-                                        <span>Env</span>
-                                    </button>
-                                </div>
+                            <div className="flex items-center gap-2 pb-2 border-b border-sky-100">
+                                <span className="w-5 h-5 rounded-md bg-sky-100/80 text-sky-700 text-[11px] font-bold flex items-center justify-center border border-sky-200/80">2</span>
+                                <h2 className="text-xs font-bold text-sky-950">Report & Environments</h2>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -3567,24 +3397,58 @@ export default function App() {
                                 </div>
 
                                 <div className="flex flex-col gap-1">
-                                    <label className={`text-[11px] font-semibold ${chkGameEngine ? 'text-slate-700' : 'text-slate-400'}`}>
-                                        Game Engine (Cocos) {chkGameEngine && <span className="text-rose-500">*</span>}
-                                    </label>
+                                    <label className="text-[11px] font-semibold text-slate-700">Game Version <span className="text-rose-500">*</span></label>
+                                    <input
+                                        ref={gameVersionRef}
+                                        type="text"
+                                        value={versionGame}
+                                        onChange={e => {
+                                            setVersionGame(e.target.value);
+                                            setFormErrors(prev => prev.filter(err => err !== "Game Version"));
+                                        }}
+                                        placeholder="1.0.0"
+                                        className={`w-full h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Game Version") ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60'}`}
+                                    />
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Version Date</label>
+                                    <div className="relative flex items-center">
+                                        <input
+                                            type="date"
+                                            value={dateGame}
+                                            onChange={e => setDateGame(e.target.value)}
+                                            className={`w-full h-8 pl-2.5 ${dateGame ? 'pr-7' : 'pr-2.5'} bg-white border border-sky-200/90 hover:border-sky-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60 transition-all`}
+                                        />
+                                        {dateGame && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setDateGame('')}
+                                                title="Clear date"
+                                                className="absolute right-2 text-slate-400 hover:text-rose-500 text-[11px] font-bold transition-colors"
+                                            >
+                                                ✕
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Game Engine (Cocos) <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={cocosVersionRef}
                                         type="text"
-                                        disabled={!chkGameEngine}
                                         value={cocosVersion}
                                         onChange={e => {
                                             setCocosVersion(e.target.value);
                                             setFormErrors(prev => prev.filter(err => err !== "Game Engine (Cocos)"));
                                         }}
                                         placeholder="3.8.2"
-                                        className={`w-full h-8 px-2.5 border rounded-lg text-xs font-medium placeholder-slate-400 focus:outline-none transition-all ${!chkGameEngine ? 'bg-slate-50 text-slate-400 border-sky-100 cursor-not-allowed opacity-70' : (formErrors.includes("Game Engine (Cocos)") ? 'bg-white text-slate-800 border-rose-400 ring-2 ring-rose-500/15' : 'bg-white text-slate-800 border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60')}`}
+                                        className={`w-full h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("Game Engine (Cocos)") ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60'}`}
                                     />
                                 </div>
 
-                                <div className="flex flex-col gap-1 sm:col-span-2">
+                                <div className="flex flex-col gap-1 sm:col-span-3">
                                     <label className="text-[11px] font-semibold text-slate-700">QC Team <span className="text-rose-500">*</span></label>
                                     <input
                                         ref={qcTeamRef}
@@ -3598,99 +3462,9 @@ export default function App() {
                                         className={`w-full h-8 px-2.5 bg-white border rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none transition-all ${formErrors.includes("QC Team") ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60'}`}
                                     />
                                 </div>
-
-                                <div
-                                    ref={gameVersionRef}
-                                    className={`sm:col-span-3 flex flex-col gap-1.5 rounded-lg transition-all ${!chkVersionGame ? 'opacity-70' : ''} ${chkVersionGame && formErrors.includes("Game Version") ? 'p-2 bg-rose-50/30 border border-rose-400 ring-2 ring-rose-500/15' : ''}`}
-                                >
-                                    <div className="flex justify-between items-center">
-                                        <label className={`text-[11px] font-semibold ${chkVersionGame ? 'text-slate-700' : 'text-slate-400'}`}>
-                                            Game Version {chkVersionGame && <span className="text-rose-500">*</span>}
-                                        </label>
-                                        {chkVersionGame && (
-                                            <button
-                                                type="button"
-                                                onClick={handleAddGameVersion}
-                                                className="text-[11px] font-semibold text-sky-600 hover:text-sky-800"
-                                            >
-                                                + Add Game Version
-                                            </button>
-                                        )}
-                                    </div>
-
-                                    <div className="flex flex-col gap-1.5">
-                                        {gameVersions.map((item, idx) => {
-                                            const isMulti = gameVersions.length > 1;
-                                            const hasRowError = chkVersionGame && formErrors.includes("Game Version") && !item.version.trim() && (!isMulti || item.label.trim() !== '' || !gameVersions.some(g => g.version.trim() !== ''));
-                                            return (
-                                                <div
-                                                    key={idx}
-                                                    className={`grid grid-cols-1 gap-2 items-center ${isMulti ? 'sm:grid-cols-[1.2fr_1fr_1fr_auto]' : 'sm:grid-cols-2'}`}
-                                                >
-                                                    {isMulti && (
-                                                        <input
-                                                            type="text"
-                                                            disabled={!chkVersionGame}
-                                                            value={item.label}
-                                                            onChange={e => handleGameVersionChange(idx, 'label', e.target.value)}
-                                                            placeholder={`Game name / ID (e.g. Game ${idx + 1})`}
-                                                            className={`w-full h-8 px-2.5 border rounded-lg text-xs font-medium placeholder-slate-400 focus:outline-none transition-all ${!chkVersionGame ? 'bg-slate-50 text-slate-400 border-sky-100 cursor-not-allowed' : 'bg-white text-slate-800 border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60'}`}
-                                                        />
-                                                    )}
-
-                                                    <input
-                                                        type="text"
-                                                        disabled={!chkVersionGame}
-                                                        value={item.version}
-                                                        onChange={e => handleGameVersionChange(idx, 'version', e.target.value)}
-                                                        placeholder={isMulti ? 'Version (e.g. 1.0.0)' : '1.0.0'}
-                                                        className={`w-full h-8 px-2.5 border rounded-lg text-xs font-medium placeholder-slate-400 focus:outline-none transition-all ${!chkVersionGame ? 'bg-slate-50 text-slate-400 border-sky-100 cursor-not-allowed' : (hasRowError ? 'bg-white text-slate-800 border-rose-400 ring-2 ring-rose-500/15' : 'bg-white text-slate-800 border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60')}`}
-                                                    />
-
-                                                    <div className="relative flex items-center">
-                                                        <input
-                                                            type="date"
-                                                            disabled={!chkVersionGame}
-                                                            value={item.date}
-                                                            onChange={e => handleGameVersionChange(idx, 'date', e.target.value)}
-                                                            className={`w-full h-8 pl-2.5 ${item.date && chkVersionGame ? 'pr-7' : 'pr-2.5'} border rounded-lg text-xs font-medium focus:outline-none transition-all ${!chkVersionGame ? 'bg-slate-50 text-slate-400 border-sky-100 cursor-not-allowed' : 'bg-white text-slate-800 border-sky-200/90 hover:border-sky-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-200/60'}`}
-                                                        />
-                                                        {item.date && chkVersionGame && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleGameVersionChange(idx, 'date', '')}
-                                                                title="Clear date"
-                                                                className="absolute right-2 text-slate-400 hover:text-rose-500 text-[11px] font-bold transition-colors"
-                                                            >
-                                                                ✕
-                                                            </button>
-                                                        )}
-                                                    </div>
-
-                                                    {isMulti && (
-                                                        <button
-                                                            type="button"
-                                                            disabled={!chkVersionGame}
-                                                            onClick={() => handleGameVersionDelete(idx)}
-                                                            title="Remove"
-                                                            className="p-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all disabled:opacity-40 justify-self-end sm:justify-self-auto"
-                                                        >
-                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                            </svg>
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
                             </div>
 
-                            <div
-                                ref={platformsRef}
-                                className={`flex flex-col gap-2 pt-2 border-t border-sky-100 rounded-lg transition-all ${formErrors.includes("Platforms & Links (at least 1)") ? 'p-2 ring-2 ring-rose-500/20 border border-rose-400 bg-rose-50/30' : ''}`}
-                            >
+                            <div className="flex flex-col gap-2 pt-2 border-t border-sky-100">
                                 <label className="text-[11px] font-semibold text-slate-700">Platforms & Links <span className="text-rose-500">*</span></label>
                                 <div className="flex flex-wrap gap-1.5">
                                     <button
@@ -3829,10 +3603,7 @@ export default function App() {
                             </div>
                         </section>
 
-                        <section
-                            ref={scopesRef}
-                            className={`bg-white/95 border rounded-xl p-4 shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col gap-2.5 transition-all ${formErrors.includes("Scope of Testing (at least 1)") ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-sky-200/80'}`}
-                        >
+                        <section className="bg-white/95 border border-sky-200/80 rounded-xl p-4 shadow-[0_1px_3px_rgba(14,116,184,0.06)] flex flex-col gap-2.5">
                             <div className="flex items-center justify-between pb-2 border-b border-sky-100">
                                 <div className="flex items-center gap-2">
                                     <span className="w-5 h-5 rounded-md bg-sky-100/80 text-sky-700 text-[11px] font-bold flex items-center justify-center border border-sky-200/80">3</span>
@@ -3885,11 +3656,7 @@ export default function App() {
                                         <div
                                             key={scope}
                                             title={scope}
-                                            onClick={() => {
-                                                const next = !isChecked;
-                                                setCheckedScopesMap(p => ({ ...p, [scope]: next }));
-                                                if (next) setFormErrors(prev => prev.filter(err => err !== "Scope of Testing (at least 1)"));
-                                            }}
+                                            onClick={() => setCheckedScopesMap(p => ({ ...p, [scope]: !isChecked }))}
                                             className={`group flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg text-[11px] cursor-pointer transition-all min-w-0 ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}
                                         >
                                             <span className="flex items-center gap-1.5 min-w-0">
@@ -3915,10 +3682,7 @@ export default function App() {
                                 <h2 className="text-xs font-bold text-sky-950">Jira Filters</h2>
                             </div>
 
-                            <div
-                                ref={jiraStatusesRef}
-                                className={`flex flex-col gap-2.5 rounded-lg transition-all ${formErrors.includes("Jira Statuses (at least 1)") ? 'p-2 ring-2 ring-rose-500/20 border border-rose-400 bg-rose-50/30' : ''}`}
-                            >
+                            <div className="flex flex-col gap-2.5">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs font-bold text-slate-800">Jira Statuses</span>
@@ -3948,11 +3712,7 @@ export default function App() {
                                             {statusPillList.map(s => {
                                                 const isChecked = !!checkedJiraB[s];
                                                 return (
-                                                    <div key={s} onClick={() => {
-                                                        const next = !isChecked;
-                                                        setCheckedJiraB(p => ({ ...p, [s]: next }));
-                                                        if (next) setFormErrors(prev => prev.filter(err => err !== "Jira Statuses (at least 1)"));
-                                                    }} className={`px-2 py-1 rounded-lg flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
+                                                    <div key={s} onClick={() => setCheckedJiraB(p => ({ ...p, [s]: !isChecked }))} className={`px-2 py-1 rounded-lg flex items-center justify-between cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
                                                         <span className="text-[10px] truncate">{s}</span>
                                                         <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-sky-500 text-white' : 'bg-white border border-sky-300/90'}`}>{isChecked ? '✓' : ''}</span>
                                                     </div>
@@ -4004,10 +3764,7 @@ export default function App() {
                             </div>
 
                             <div className="pt-3 border-t border-sky-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div
-                                    ref={issueTypesRef}
-                                    className={`flex flex-col gap-2 rounded-lg transition-all ${formErrors.includes("Worktypes (at least 1)") ? 'p-2 ring-2 ring-rose-500/20 border border-rose-400 bg-rose-50/30' : ''}`}
-                                >
+                                <div className="flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-bold text-slate-800">Worktypes</span>
@@ -4030,11 +3787,7 @@ export default function App() {
                                             {jiraIssueTypesList.map(type => {
                                                 const isChecked = !!checkedIssueTypesMap[type];
                                                 return (
-                                                    <div key={type} onClick={() => {
-                                                        const next = !isChecked;
-                                                        setCheckedIssueTypesMap(p => ({ ...p, [type]: next }));
-                                                        if (next) setFormErrors(prev => prev.filter(err => err !== "Worktypes (at least 1)"));
-                                                    }} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
+                                                    <div key={type} onClick={() => setCheckedIssueTypesMap(p => ({ ...p, [type]: !isChecked }))} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
                                                         <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-sky-500 text-white' : 'bg-white border border-sky-300/90'}`}>{isChecked ? '✓' : ''}</span>
                                                         <span className="text-[11px]">{type}</span>
                                                     </div>
@@ -4044,10 +3797,7 @@ export default function App() {
                                     )}
                                 </div>
 
-                                <div
-                                    ref={prioritiesRef}
-                                    className={`flex flex-col gap-2 sm:border-l sm:border-sky-100 sm:pl-4 rounded-lg transition-all ${formErrors.includes("Priorities (at least 1)") ? 'p-2 ring-2 ring-rose-500/20 border border-rose-400 bg-rose-50/30' : ''}`}
-                                >
+                                <div className="flex flex-col gap-2 sm:border-l sm:border-sky-100 sm:pl-4">
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-bold text-slate-800">Priorities</span>
@@ -4070,11 +3820,7 @@ export default function App() {
                                             {jiraPrioritiesList.map(priority => {
                                                 const isChecked = !!checkedPrioritiesMap[priority];
                                                 return (
-                                                    <div key={priority} onClick={() => {
-                                                        const next = !isChecked;
-                                                        setCheckedPrioritiesMap(p => ({ ...p, [priority]: next }));
-                                                        if (next) setFormErrors(prev => prev.filter(err => err !== "Priorities (at least 1)"));
-                                                    }} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
+                                                    <div key={priority} onClick={() => setCheckedPrioritiesMap(p => ({ ...p, [priority]: !isChecked }))} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
                                                         <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-sky-500 text-white' : 'bg-white border border-sky-300/90'}`}>{isChecked ? '✓' : ''}</span>
                                                         <span className="text-[11px]">{priority}</span>
                                                     </div>
@@ -4085,10 +3831,7 @@ export default function App() {
                                 </div>
                             </div>
 
-                            <div
-                                ref={jiraTagsRef}
-                                className={`pt-3 border-t border-sky-100 flex flex-col gap-2 rounded-lg transition-all ${formErrors.includes("Tags [Type] (at least 1)") ? 'p-2 ring-2 ring-rose-500/20 border border-rose-400 bg-rose-50/30' : ''}`}
-                            >
+                            <div className="pt-3 border-t border-sky-100 flex flex-col gap-2">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs font-bold text-slate-800">Tags [Type]</span>
@@ -4116,11 +3859,7 @@ export default function App() {
                                         {filteredJiraTagsList.map(tag => {
                                             const isChecked = !!checkedJiraTagsMap[tag];
                                             return (
-                                                <div key={tag} onClick={() => {
-                                                        const next = !isChecked;
-                                                        setCheckedJiraTagsMap(p => ({ ...p, [tag]: next }));
-                                                        if (next) setFormErrors(prev => prev.filter(err => err !== "Tags [Type] (at least 1)"));
-                                                    }} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
+                                                <div key={tag} onClick={() => setCheckedJiraTagsMap(p => ({ ...p, [tag]: !isChecked }))} className={`px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all ${isChecked ? 'bg-sky-100/80 border border-sky-300 text-sky-800 font-semibold' : 'bg-white border border-sky-200/75 text-slate-600 font-medium hover:bg-sky-50/70 hover:border-sky-300 hover:text-sky-900'}`}>
                                                     <span className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px] font-bold shrink-0 ${isChecked ? 'bg-sky-500 text-white' : 'bg-white border border-sky-300/90'}`}>{isChecked ? '✓' : ''}</span>
                                                     <span className="text-[11px]">{tag}</span>
                                                 </div>
